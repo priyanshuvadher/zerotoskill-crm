@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, Fragment } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { browserNotify, requestNotifPermission } from '@/lib/notify';
+import { can, PERMISSION_GROUPS, CONFIGURABLE_ROLES } from '@/lib/permissions';
 import {
   LayoutDashboard, Users, UserPlus, GraduationCap, IndianRupee, BookOpen,
   LogOut, Plus, Menu, X, Search, Sparkles, Bell, ArrowUpRight,
@@ -27,7 +28,7 @@ import {
   Receipt, Printer, HelpCircle, ThumbsUp, Flame, Award, UserCog,
   ChevronLeft, PanelLeftClose, PanelLeftOpen, Layers, Video, FileText,
   PlayCircle, ClipboardList, Upload, Zap, Percent, FolderPlus, Library,
-  TrendingDown, PiggyBank, Tag, Building2, MapPin,
+  TrendingDown, PiggyBank, Tag, Building2, MapPin, Lock, RotateCcw,
 } from 'lucide-react';
 
 const API = '/api';
@@ -64,6 +65,27 @@ const api = async (path, opts = {}) => {
 const formatINR = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
 const initials = (name) => (name || '').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
+// Which sidebar page a user may open (decided by Super Admin in Roles & Permissions)
+function canOpen(user, key) {
+  if (!user) return false;
+  switch (key) {
+    case 'settings': return true;
+    case 'users': case 'roles': return user.role === 'super_admin';
+    case 'dashboard': return can(user, 'dashboard.view');
+    case 'admissions': return can(user, 'admissions.view');
+    case 'students': return can(user, 'students.view');
+    case 'fees': return can(user, 'finance.view') || can(user, 'finance.own_fees');
+    case 'payments': return can(user, 'finance.view') && can(user, 'finance.payments');
+    case 'faculty': return can(user, 'faculty.view');
+    case 'batches': return can(user, 'batches.view');
+    case 'courses': return can(user, 'courses.view');
+    case 'lms': return can(user, 'lms.view');
+    case 'assignments': return can(user, 'assignments.view');
+    case 'community': return can(user, 'community.view');
+    default: return false;
+  }
+}
+
 // Notify + toast helper
 function notify(title, body) {
   toast.success(title, { description: body });
@@ -86,8 +108,8 @@ function openWhatsApp(phone, message) {
 
 // ---------------- LOGIN ----------------
 function LoginScreen({ onLogin }) {
-  const [email, setEmail] = useState('admin@zerotoskill.com');
-  const [password, setPassword] = useState('admin@123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -138,14 +160,6 @@ function LoginScreen({ onLogin }) {
 
 // ---------------- SIDEBAR ----------------
 function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, setCollapsed }) {
-  const roleItems = {
-    super_admin: ['dashboard', 'admissions', 'students', 'fees', 'payments', 'faculty', 'batches', 'courses', 'lms', 'assignments', 'users', 'community', 'settings'],
-    academic_manager: ['dashboard', 'students', 'batches', 'faculty', 'courses', 'lms', 'assignments', 'community', 'settings'],
-    faculty: ['dashboard', 'students', 'batches', 'lms', 'assignments', 'community', 'settings'],
-    counselor: ['dashboard', 'admissions', 'students', 'fees', 'payments', 'community', 'settings'],
-    sales_manager: ['dashboard', 'admissions', 'community', 'settings'],
-    student: ['dashboard', 'fees', 'lms', 'assignments', 'community', 'settings'],
-  };
   const items = [
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { key: 'admissions', label: 'Admission CRM', icon: UserPlus },
@@ -158,9 +172,10 @@ function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, 
     { key: 'lms', label: 'LMS', icon: PlayCircle },
     { key: 'assignments', label: 'Assignments', icon: ClipboardList },
     { key: 'users', label: 'User Management', icon: UserCog },
+    { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
     { key: 'community', label: 'Community', icon: MessageSquare },
     { key: 'settings', label: 'Settings', icon: Settings },
-  ].filter(i => roleItems[user.role]?.includes(i.key));
+  ].filter(i => canOpen(user, i.key));
 
   const width = collapsed ? 'w-16' : 'w-64';
 
@@ -247,6 +262,91 @@ function SparkLine({ data, color = '#f97316' }) {
   );
 }
 
+// ---------------- STUDENT HOME (student sees only their own info) ----------------
+function StudentHome({ user, stats, goTo }) {
+  const m = stats.mySummary || {};
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  return (
+    <div className="space-y-6">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-orange-900 p-6 md:p-8 text-white">
+        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-orange-500/30 blur-3xl" />
+        <div className="relative z-10">
+          <h1 className="text-3xl md:text-4xl font-black">{greeting}, {user.name.split(' ')[0]} 👋</h1>
+          <p className="text-slate-300 mt-1">{m.course || 'Your course'}{m.batchName ? ` · ${m.batchName}` : ''}{m.mentorName ? ` · Mentor: ${m.mentorName}` : ''}</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {m.showFees && (
+          <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('fees')}>
+            <CardContent className="p-5">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-lg"><Wallet className="w-5 h-5" /></div>
+              <div className="mt-3 text-2xl md:text-3xl font-black text-rose-600">{formatINR(m.pending)}</div>
+              <div className="text-xs text-slate-500 font-medium">My Pending Fees</div>
+              {m.nextDue && <div className="text-[11px] text-slate-500 mt-1">Next: {formatINR(m.nextDue.amount)} due {m.nextDue.dueDate}</div>}
+            </CardContent>
+          </Card>
+        )}
+        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('assignments')}>
+          <CardContent className="p-5">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-lg"><ClipboardList className="w-5 h-5" /></div>
+            <div className="mt-3 text-2xl md:text-3xl font-black">{m.assignmentsSubmitted || 0}/{m.assignmentsTotal || 0}</div>
+            <div className="text-xs text-slate-500 font-medium">Assignments submitted</div>
+          </CardContent>
+        </Card>
+        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('lms')}>
+          <CardContent className="p-5">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-500 text-white flex items-center justify-center shadow-lg"><PlayCircle className="w-5 h-5" /></div>
+            <div className="mt-3 text-2xl md:text-3xl font-black">{m.lessonsDone || 0}</div>
+            <div className="text-xs text-slate-500 font-medium">Lessons completed</div>
+          </CardContent>
+        </Card>
+        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('community')}>
+          <CardContent className="p-5">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center shadow-lg"><Trophy className="w-5 h-5" /></div>
+            <div className="mt-3 text-2xl md:text-3xl font-black">{m.xp || 0}</div>
+            <div className="text-xs text-slate-500 font-medium">XP points</div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- MY FEES (student: only own pending amount) ----------------
+function MyFees() {
+  const [fees, setFees] = useState(null);
+  useEffect(() => { api('/fees').then(r => setFees(r.fees)).catch(e => { toast.error(e.message); setFees([]); }); }, []);
+  if (!fees) return <div className="text-slate-500 flex items-center justify-center h-64"><div className="animate-pulse">Loading...</div></div>;
+  const total = fees.reduce((a, f) => a + (f.totalAmount || 0), 0);
+  const paid = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
+  const pending = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
+  return (
+    <div className="space-y-4">
+      <div><h1 className="text-3xl font-bold">My Fees</h1><p className="text-slate-500">Your fee status and pending installments</p></div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Total Fee</div><div className="text-2xl font-black mt-1">{formatINR(total)}</div></CardContent></Card>
+        <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Paid</div><div className="text-2xl font-black mt-1 text-emerald-600">{formatINR(paid)}</div></CardContent></Card>
+        <Card className="rounded-2xl border-0 shadow-sm bg-gradient-to-br from-rose-50 to-white"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Pending</div><div className="text-3xl font-black mt-1 text-rose-600">{formatINR(pending)}</div></CardContent></Card>
+      </div>
+      {fees.length === 0 && <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-8 text-center text-slate-500">No fee plan found yet.</CardContent></Card>}
+      {fees.map(f => (
+        <Card key={f.id} className="rounded-2xl border-0 shadow-sm">
+          <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle className="text-base">{f.course}</CardTitle><CardDescription>{f.batchName || ''}</CardDescription></div><Badge className={`border-0 ${f.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : f.status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{f.status}</Badge></CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <Table>
+              <TableHeader className="bg-slate-50"><TableRow><TableHead>Installment</TableHead><TableHead>Due Date</TableHead><TableHead>Amount</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+              <TableBody>{(f.installments || []).map((i, idx) => (
+                <TableRow key={idx}><TableCell className="text-sm">{i.label}</TableCell><TableCell className="text-sm">{i.dueDate}</TableCell><TableCell className="font-semibold">{formatINR(i.amount)}</TableCell><TableCell>{i.paid ? <Badge className="bg-emerald-100 text-emerald-800 border-0">Paid {i.paidDate || ''}</Badge> : <Badge className="bg-red-100 text-red-800 border-0">Pending</Badge>}</TableCell></TableRow>
+              ))}</TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 function Dashboard({ user, goTo }) {
   const [stats, setStats] = useState(null);
   const [timeRange, setTimeRange] = useState('week');
@@ -254,6 +354,9 @@ function Dashboard({ user, goTo }) {
   useEffect(() => { api('/dashboard/stats').then(setStats).catch(() => {}); }, []);
   useEffect(() => { const t = setInterval(() => setTick(x => x + 1), 60000); return () => clearInterval(t); }, []);
   if (!stats) return <div className="text-slate-500 flex items-center justify-center h-96"><div className="animate-pulse">Loading dashboard...</div></div>;
+  if (user.role === 'student') return <StudentHome user={user} stats={stats} goTo={goTo} />;
+  const showFinance = !!stats.access?.finance;
+  const showLeads = !!stats.access?.leads;
 
   const maxH = Math.max(...(stats.weekly || []).map(w => w.hours), 1);
   const today = new Date();
@@ -265,21 +368,25 @@ function Dashboard({ user, goTo }) {
   const emoji = hour < 12 ? '☀️' : hour < 17 ? '🌤️' : '🌙';
 
   const trendData = [3, 5, 4, 7, 6, 8, 9, 7, 10, 12];
-  const totalFeesTarget = stats.totalRevenue + stats.pendingRevenue;
+  const totalFeesTarget = (stats.totalRevenue || 0) + (stats.pendingRevenue || 0);
 
   const kpis = [
     { label: 'Total Students', value: stats.totalStudents, change: '+12%', up: true, icon: GraduationCap, gradient: 'from-orange-400 to-red-500', spark: [1,3,2,4,3,5,7,8], color: '#f97316' },
     { label: 'Active Leads', value: stats.totalLeads, change: '+18%', up: true, icon: UserPlus, gradient: 'from-amber-400 to-orange-500', spark: [2,4,3,6,5,7,8,10], color: '#f59e0b' },
     { label: 'Revenue Collected', value: formatINR(stats.totalRevenue), change: '+24%', up: true, icon: TrendingUp, gradient: 'from-emerald-400 to-teal-500', spark: [1,2,4,3,6,8,7,11], color: '#10b981' },
     { label: 'Pending Fees', value: formatINR(stats.pendingRevenue), change: '-8%', up: false, icon: Wallet, gradient: 'from-rose-400 to-pink-500', spark: [8,7,5,6,4,3,4,3], color: '#f43f5e' },
-  ];
+  ].filter(k => (showFinance || !['Revenue Collected', 'Pending Fees'].includes(k.label)) && (showLeads || k.label !== 'Active Leads'));
+  if (!showFinance) kpis.push(
+    { label: 'Batches', value: stats.totalBatches || 0, change: 'Live', up: true, icon: BookOpen, gradient: 'from-blue-400 to-indigo-500', spark: [2,3,3,4,4,5,5,6], color: '#3b82f6' },
+    { label: 'Courses', value: stats.totalCourses || 0, change: 'Live', up: true, icon: Library, gradient: 'from-violet-400 to-purple-500', spark: [1,1,2,2,2,3,3,3], color: '#8b5cf6' },
+  );
 
   const activities = [
     stats.recentStudents?.[0] && { icon: GraduationCap, text: `${stats.recentStudents[0].name} enrolled in ${stats.recentStudents[0].course}`, time: 'Just now', color: 'bg-orange-500' },
     stats.todaysFollowups > 0 && { icon: Zap, text: `${stats.todaysFollowups} follow-ups pending today`, time: 'Today', color: 'bg-amber-500' },
-    stats.totalRevenue > 0 && { icon: IndianRupee, text: `${formatINR(stats.totalRevenue)} collected this cycle`, time: 'This week', color: 'bg-emerald-500' },
+    showFinance && stats.totalRevenue > 0 && { icon: IndianRupee, text: `${formatINR(stats.totalRevenue)} collected this cycle`, time: 'This week', color: 'bg-emerald-500' },
     { icon: BookOpen, text: `${stats.totalBatches || 0} active batches running`, time: 'Live', color: 'bg-blue-500' },
-    { icon: Users, text: `${stats.totalFaculty || 0} mentors teaching`, time: 'Active', color: 'bg-violet-500' },
+    stats.totalFaculty != null && { icon: Users, text: `${stats.totalFaculty || 0} mentors teaching`, time: 'Active', color: 'bg-violet-500' },
   ].filter(Boolean);
 
   return (
@@ -295,12 +402,12 @@ function Dashboard({ user, goTo }) {
             <p className="text-slate-300 mt-1">Here's your institute performance snapshot</p>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <Button onClick={() => goTo('admissions')} className="bg-white text-slate-900 hover:bg-orange-100 rounded-full font-semibold"><UserPlus className="w-4 h-4 mr-1" /> New Lead</Button>
-            <Button onClick={() => goTo('students')} className="bg-orange-500 hover:bg-orange-600 text-white rounded-full font-semibold"><Plus className="w-4 h-4 mr-1" /> Add Student</Button>
+            {showLeads && <Button onClick={() => goTo('admissions')} className="bg-white text-slate-900 hover:bg-orange-100 rounded-full font-semibold"><UserPlus className="w-4 h-4 mr-1" /> New Lead</Button>}
+            {can(user, 'students.manage') && <Button onClick={() => goTo('students')} className="bg-orange-500 hover:bg-orange-600 text-white rounded-full font-semibold"><Plus className="w-4 h-4 mr-1" /> Add Student</Button>}
           </div>
         </div>
 
-        {stats.todaysFollowups > 0 && ['super_admin', 'counselor'].includes(user.role) && (
+        {stats.todaysFollowups > 0 && showLeads && (
           <div className="relative z-10 mt-6 p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-orange-500 flex items-center justify-center"><Zap className="w-5 h-5" /></div><div><div className="text-xs opacity-80">Action Required</div><div className="font-bold text-lg">{stats.todaysFollowups} follow-ups pending today</div></div></div>
             <Button onClick={() => goTo('admissions')} size="sm" className="bg-white text-orange-600 hover:bg-orange-50 rounded-full">Start Now →</Button>
@@ -327,7 +434,7 @@ function Dashboard({ user, goTo }) {
 
       {/* Row: Weekly Activity + Revenue Donut + Calendar */}
       <div className="grid lg:grid-cols-6 gap-6">
-        <Card className="rounded-2xl border-0 shadow-sm lg:col-span-3">
+        <Card className={`rounded-2xl border-0 shadow-sm ${showFinance ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <div><CardTitle className="flex items-center gap-2"><Flame className="w-5 h-5 text-orange-500" /> Activity Heatmap</CardTitle><CardDescription>Weekly engagement pattern</CardDescription></div>
             <div className="flex bg-slate-100 rounded-full p-0.5">{['week','month'].map(t => <button key={t} onClick={() => setTimeRange(t)} className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${timeRange === t ? 'bg-white text-slate-900 shadow' : 'text-slate-500'}`}>{t}</button>)}</div>
@@ -347,7 +454,7 @@ function Dashboard({ user, goTo }) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 bg-gradient-to-br from-white to-orange-50">
+        {showFinance && <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 bg-gradient-to-br from-white to-orange-50">
           <CardHeader><CardTitle className="text-base flex items-center gap-2"><IndianRupee className="w-4 h-4 text-orange-500" /> Revenue Ring</CardTitle><CardDescription>Collection vs pending</CardDescription></CardHeader>
           <CardContent className="flex flex-col items-center">
             <DonutChart collected={stats.totalRevenue} pending={stats.pendingRevenue} total={totalFeesTarget} />
@@ -356,7 +463,7 @@ function Dashboard({ user, goTo }) {
               <div className="p-2 rounded-xl bg-white border"><div className="flex items-center gap-1 text-rose-600 font-semibold"><span className="w-2 h-2 rounded-full bg-rose-500" />Pending</div><div className="font-bold mt-0.5">{formatINR(stats.pendingRevenue)}</div></div>
             </div>
           </CardContent>
-        </Card>
+        </Card>}
 
         <Card className="rounded-2xl border-0 shadow-sm">
           <CardHeader className="flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-base">{monthName}</CardTitle><CalendarDays className="w-4 h-4 text-orange-500" /></CardHeader>
@@ -372,7 +479,7 @@ function Dashboard({ user, goTo }) {
 
       {/* Row: Interactive Funnel + Activity Timeline */}
       <div className="grid lg:grid-cols-3 gap-6">
-        <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 overflow-hidden">
+        {showLeads && <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 overflow-hidden">
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <div><CardTitle className="flex items-center gap-2"><TrendingUp className="w-5 h-5 text-orange-500" /> Admission Funnel</CardTitle><CardDescription><span className="text-2xl font-black bg-gradient-to-r from-orange-500 to-red-500 bg-clip-text text-transparent">{stats.conversionRate}%</span> conversion rate this cycle</CardDescription></div>
             <Button variant="ghost" size="sm" onClick={() => goTo('admissions')}>View All <ChevronRight className="w-3 h-3" /></Button>
@@ -397,9 +504,9 @@ function Dashboard({ user, goTo }) {
               </button>
             );})}
           </CardContent>
-        </Card>
+        </Card>}
 
-        <Card className="rounded-2xl border-0 shadow-sm">
+        <Card className={`rounded-2xl border-0 shadow-sm ${showLeads ? '' : 'lg:col-span-3'}`}>
           <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle className="text-base flex items-center gap-2"><Bell className="w-4 h-4 text-orange-500" /> Live Activity</CardTitle><Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1 animate-pulse" /> Live</Badge></CardHeader>
           <CardContent className="space-y-3">
             {activities.map((a, i) => (
@@ -428,7 +535,14 @@ function Dashboard({ user, goTo }) {
               { label: 'New Batch', icon: BookOpen, go: 'batches' },
               { label: 'Add Course', icon: Library, go: 'courses' },
               { label: 'LMS', icon: PlayCircle, go: 'lms' },
-            ].map(a => (
+            ].filter(a => canOpen(user, a.go) && ({
+              'New Lead': true,
+              'New Student': can(user, 'students.manage'),
+              'Collect Fees': can(user, 'finance.collect'),
+              'New Batch': can(user, 'batches.manage'),
+              'Add Course': user.role === 'super_admin',
+              'LMS': true,
+            })[a.label]).map(a => (
               <button key={a.label} onClick={() => goTo(a.go)} className="p-3 rounded-xl bg-white/10 hover:bg-orange-500 border border-white/10 hover:border-orange-500 transition text-left group">
                 <a.icon className="w-4 h-4 mb-2 text-orange-400 group-hover:text-white" />
                 <div className="text-xs font-semibold">{a.label}</div>
@@ -449,7 +563,7 @@ function Dashboard({ user, goTo }) {
                 <div className="flex-1 min-w-0"><div className="font-semibold text-sm truncate">{s.name}</div><div className="text-xs text-slate-500 truncate">{s.course}</div></div>
                 {s.batch && <Badge variant="secondary" className="text-[10px]">{s.batch}</Badge>}
               </div>
-            )) : <div className="text-center py-8"><GraduationCap className="w-10 h-10 mx-auto text-slate-300 mb-2" /><div className="text-sm text-slate-400">No students enrolled yet</div><Button size="sm" onClick={() => goTo('students')} className="mt-3 bg-orange-500 hover:bg-orange-600 text-white">Add First Student</Button></div>}
+            )) : <div className="text-center py-8"><GraduationCap className="w-10 h-10 mx-auto text-slate-300 mb-2" /><div className="text-sm text-slate-400">No students yet</div>{can(user, 'students.manage') && <Button size="sm" onClick={() => goTo('students')} className="mt-3 bg-orange-500 hover:bg-orange-600 text-white">Add First Student</Button>}</div>}
           </CardContent>
         </Card>
 
@@ -463,10 +577,10 @@ function Dashboard({ user, goTo }) {
             <div className="space-y-2 mt-2">
               {[
                 { label: 'Students Growth', val: Math.min(100, stats.totalStudents * 8), color: 'bg-orange-500' },
-                { label: 'Revenue Health', val: totalFeesTarget > 0 ? Math.round((stats.totalRevenue / totalFeesTarget) * 100) : 0, color: 'bg-emerald-500' },
-                { label: 'Lead Conversion', val: stats.conversionRate, color: 'bg-blue-500' },
+                showFinance && { label: 'Revenue Health', val: totalFeesTarget > 0 ? Math.round((stats.totalRevenue / totalFeesTarget) * 100) : 0, color: 'bg-emerald-500' },
+                showLeads && { label: 'Lead Conversion', val: stats.conversionRate, color: 'bg-blue-500' },
                 { label: 'Engagement', val: 78, color: 'bg-violet-500' },
-              ].map(m => (
+              ].filter(Boolean).map(m => (
                 <div key={m.label}><div className="flex justify-between text-[11px] mb-1"><span className="text-slate-600 font-medium">{m.label}</span><span className="font-bold">{m.val}%</span></div><div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full ${m.color} rounded-full transition-all duration-1000`} style={{ width: `${m.val}%` }} /></div></div>
               ))}
             </div>
@@ -482,7 +596,8 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
   const empty = { firstName: '', lastName: '', dob: '', gender: 'Male', aadhaar: '', email: '', phone: '', address: '', city: '', state: '', pincode: '', parentName: '', parentPhone: '', parentOccupation: '', source: 'Instagram', course: courses[0]?.name || '', batchId: '', installmentCount: 3, folderId: '', password: 'student@123', totalAmount: '' };
   const [form, setForm] = useState(empty);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  useEffect(() => { setForm(existing ? { ...empty, installmentCount: 3, ...existing } : { ...empty, course: courses[0]?.name || '' }); }, [existing, open, courses]);
+  useEffect(() => { setForm(existing ? { ...empty, installmentCount: 3, ...existing, password: '' } : { ...empty, course: courses[0]?.name || '' }); }, [existing, open, courses]);
+  const showFinance = can(currentUser, 'finance.view');
 
   const submit = async () => {
     if (!form.firstName || !form.lastName || !form.email || !form.course) return toast.error('Name, email and course required');
@@ -494,7 +609,7 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
   };
 
   const filteredBatches = batches.filter(b => b.course === form.course);
-  const canSeePw = ['super_admin', 'counselor', 'academic_manager'].includes(currentUser?.role);
+  const canSeePw = can(currentUser, 'students.view_passwords');
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -522,10 +637,10 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
         </Section>
         <Section title="Enrollment">
           <Field label="Source"><Select value={form.source} onValueChange={v => set('source', v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['Instagram','Facebook','YouTube','Google Ads','LinkedIn','Referral','Website','Walk-in','WhatsApp'].map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="Course *"><Select value={form.course} onValueChange={v => { set('course', v); set('batchId', ''); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{courses.map(c => <SelectItem key={c.id} value={c.name}>{c.name} · {formatINR(c.fee)}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label="Course *"><Select value={form.course} onValueChange={v => { set('course', v); set('batchId', ''); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{courses.map(c => <SelectItem key={c.id} value={c.name}>{c.name}{c.fee !== undefined ? ` · ${formatINR(c.fee)}` : ''}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Batch"><Select value={form.batchId || 'none'} onValueChange={v => set('batchId', v === 'none' ? '' : v)}><SelectTrigger><SelectValue placeholder={filteredBatches.length ? 'Select batch' : 'Create batch first'} /></SelectTrigger><SelectContent><SelectItem value="none">— No Batch —</SelectItem>{filteredBatches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Folder (optional)"><Select value={form.folderId || 'none'} onValueChange={v => set('folderId', v === 'none' ? '' : v)}><SelectTrigger><SelectValue placeholder="No folder" /></SelectTrigger><SelectContent><SelectItem value="none">No folder</SelectItem>{folders.filter(f => f.type === 'student').map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="Total Fee Amount (₹)" full>
+          {showFinance && !existing && <><Field label="Total Fee Amount (₹)" full>
             <Input type="number" min="0" placeholder="Enter amount manually (e.g. 45000). Leave empty to use course default" value={form.totalAmount} onChange={e => set('totalAmount', e.target.value)} />
             <div className="text-[11px] text-slate-500 mt-1">This will be reflected in Fees & Finance module. Split into installments below.</div>
           </Field>
@@ -533,7 +648,7 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
             <RadioGroup value={String(form.installmentCount)} onValueChange={v => set('installmentCount', Number(v))} className="flex gap-3 pt-1">
               {[1,2,3].map(n => <label key={n} className={`flex items-center gap-2 cursor-pointer border rounded-full px-4 py-1.5 ${form.installmentCount === n ? 'border-orange-500 bg-orange-50' : ''}`}><RadioGroupItem value={String(n)} /><span>{n === 1 ? 'Full (1 payment)' : `${n} Installments`}</span></label>)}
             </RadioGroup>
-          </Field>
+          </Field></>}
           {canSeePw && !existing && <Field label="Login Password" full><Input value={form.password} onChange={e => set('password', e.target.value)} /></Field>}
           {canSeePw && existing && <Field label="Reset Password (leave blank)" full><Input placeholder="New password" value={form.password || ''} onChange={e => set('password', e.target.value)} /></Field>}
         </Section>
@@ -546,9 +661,11 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
 // ---------------- STUDENT DETAIL ----------------
 function StudentDetailDialog({ student, open, setOpen, onEdit, onDelete, currentUser }) {
   const [fees, setFees] = useState(null);
-  useEffect(() => { if (!student) return; api('/fees').then(r => setFees(r.fees.filter(f => f.studentId === student.id))).catch(() => {}); }, [student]);
+  const showFinance = can(currentUser, 'finance.view');
+  useEffect(() => { setFees(null); if (!student || !showFinance) return; api('/fees').then(r => setFees(r.fees.filter(f => f.studentId === student.id))).catch(() => {}); }, [student, showFinance]);
   if (!student) return null;
-  const canSeePw = ['super_admin', 'counselor', 'academic_manager'].includes(currentUser?.role);
+  const canSeePw = can(currentUser, 'students.view_passwords');
+  const canManage = can(currentUser, 'students.manage');
   const sendWA = () => openWhatsApp(student.phone, `Hi ${student.firstName || student.name}, this is Zero to Skill Institute. How can we help you today?`);
 
   return (
@@ -575,7 +692,7 @@ function StudentDetailDialog({ student, open, setOpen, onEdit, onDelete, current
           </div>
         )}
         {fees && fees.length > 0 && (<div className="mt-4"><div className="text-xs font-bold text-slate-500 uppercase mb-2">Fees</div>{fees.map(f => (<div key={f.id} className="p-4 rounded-xl border bg-slate-50 space-y-2"><div className="flex items-center justify-between"><div className="font-semibold">{formatINR(f.totalAmount)} · {f.installmentCount || 3} installment(s)</div><Badge className={`border-0 ${f.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : f.status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{f.status}</Badge></div><div className="text-sm text-slate-600">Paid: <span className="text-emerald-600 font-medium">{formatINR(f.paidAmount)}</span> · Pending: <span className="text-red-500 font-medium">{formatINR(f.pendingAmount)}</span></div></div>))}</div>)}
-        <DialogFooter className="flex-wrap gap-2"><Button variant="outline" onClick={() => { onEdit(student); setOpen(false); }}><Edit3 className="w-4 h-4 mr-1" /> Edit</Button><Button variant="outline" className="text-red-600" onClick={() => { onDelete(student); setOpen(false); }}><Trash2 className="w-4 h-4 mr-1" /> Delete</Button><Button onClick={() => setOpen(false)}>Close</Button></DialogFooter>
+        <DialogFooter className="flex-wrap gap-2">{canManage && <><Button variant="outline" onClick={() => { onEdit(student); setOpen(false); }}><Edit3 className="w-4 h-4 mr-1" /> Edit</Button><Button variant="outline" className="text-red-600" onClick={() => { onDelete(student); setOpen(false); }}><Trash2 className="w-4 h-4 mr-1" /> Delete</Button></>}<Button onClick={() => setOpen(false)}>Close</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -613,13 +730,13 @@ function Students({ currentUser }) {
   const [detailStudent, setDetailStudent] = useState(null);
 
   const load = async () => {
-    const [s, b, f] = await Promise.all([api('/students'), api('/batches'), api('/folders?type=student')]);
+    const [s, b, f] = await Promise.all([api('/students'), api('/batches'), api('/folders?type=student').catch(() => ({ folders: [] }))]);
     setStudents(s.students); setBatches(b.batches); setFolders(f.folders);
   };
   useEffect(() => { load(); }, []);
 
   const del = async (s) => { if (!confirm('Delete ' + s.name + '?')) return; try { await api(`/students/${s.id}`, { method: 'DELETE' }); notify('Deleted', s.name); load(); } catch (e) { toast.error(e.message); } };
-  const canManage = ['super_admin', 'counselor', 'academic_manager'].includes(currentUser?.role);
+  const canManage = can(currentUser, 'students.manage');
 
   const filteredStudents = students.filter(s => { if (!search) return true; const q = search.toLowerCase(); return s.name?.toLowerCase().includes(q) || s.email?.toLowerCase().includes(q) || s.phone?.includes(search); });
 
@@ -2581,7 +2698,8 @@ function ExpensesPanel({ currentUser }) {
 }
 
 // ---------------- FACULTY ----------------
-function Faculty() {
+function Faculty({ currentUser }) {
+  const canManage = can(currentUser, 'faculty.manage');
   const [faculty, setFaculty] = useState([]);
   const [addOpen, setAddOpen] = useState(false);
   const courses = useCourses();
@@ -2595,7 +2713,7 @@ function Faculty() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div><h1 className="text-3xl font-bold">Faculty</h1><p className="text-slate-500">{faculty.length} mentors</p></div>
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
-          <DialogTrigger asChild><Button className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> Add Faculty</Button></DialogTrigger>
+          {canManage && <DialogTrigger asChild><Button className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> Add Faculty</Button></DialogTrigger>}
           <DialogContent>
             <DialogHeader><DialogTitle>Add Faculty</DialogTitle></DialogHeader>
             <div className="space-y-3">
@@ -2629,7 +2747,9 @@ function Faculty() {
 }
 
 // ---------------- BATCHES ----------------
-function Batches() {
+function Batches({ currentUser }) {
+  const canManage = can(currentUser, 'batches.manage');
+  const showFinance = can(currentUser, 'finance.view');
   const [batches, setBatches] = useState([]);
   const [faculty, setFaculty] = useState([]);
   const courses = useCourses();
@@ -2637,7 +2757,7 @@ function Batches() {
   const [editBatch, setEditBatch] = useState(null);
   const [form, setForm] = useState({ name: '', course: '', startDate: '', endDate: '', capacity: 30, facultyId: '' });
   useEffect(() => { if (courses.length && !form.course) setForm(f => ({ ...f, course: courses[0].name })); }, [courses]);
-  const load = async () => { const [b, f] = await Promise.all([api('/batches'), api('/faculty')]); setBatches(b.batches); setFaculty(f.faculty); };
+  const load = async () => { const [b, f] = await Promise.all([api('/batches'), canManage ? api('/faculty').catch(() => ({ faculty: [] })) : Promise.resolve({ faculty: [] })]); setBatches(b.batches); setFaculty(f.faculty); };
   useEffect(() => { load(); }, []);
   const openAdd = () => { setEditBatch(null); setForm({ name: '', course: courses[0]?.name || '', startDate: '', endDate: '', capacity: 30, facultyId: '' }); setAddOpen(true); };
   const openEdit = (b) => { setEditBatch(b); setForm({ name: b.name, course: b.course, startDate: b.startDate, endDate: b.endDate, capacity: b.capacity, facultyId: b.facultyId }); setAddOpen(true); };
@@ -2646,7 +2766,7 @@ function Batches() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl font-bold">Batches</h1><p className="text-slate-500">{batches.length} active</p></div><Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Batch</Button></div>
+      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl font-bold">Batches</h1><p className="text-slate-500">{batches.length} active</p></div>{canManage && <Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Batch</Button>}</div>
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent><DialogHeader><DialogTitle>{editBatch ? 'Edit Batch' : 'Create Batch'}</DialogTitle></DialogHeader>
           <div className="space-y-3">
@@ -2664,9 +2784,9 @@ function Batches() {
           <Card key={b.id} className="rounded-2xl border-0 shadow-sm hover:shadow-md transition overflow-hidden">
             <div className="h-2 bg-gradient-to-r from-orange-400 to-red-500" />
             <CardContent className="p-5">
-              <div className="flex items-start justify-between"><div><div className="font-bold text-lg">{b.name}</div><Badge variant="secondary" className="mt-1 text-[10px]">{b.course}</Badge></div><div className="flex gap-1"><Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(b)}><Edit3 className="w-3.5 h-3.5" /></Button><Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => del(b.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div></div>
+              <div className="flex items-start justify-between"><div><div className="font-bold text-lg">{b.name}</div><Badge variant="secondary" className="mt-1 text-[10px]">{b.course}</Badge></div>{canManage && <div className="flex gap-1"><Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(b)}><Edit3 className="w-3.5 h-3.5" /></Button><Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => del(b.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}</div>
               <div className="mt-3 space-y-1.5 text-sm"><div className="flex items-center gap-2 text-slate-600"><Users className="w-4 h-4" /> {b.facultyName || '—'}</div><div className="flex items-center gap-2 text-slate-600"><Clock className="w-4 h-4" /> {b.startDate} → {b.endDate}</div></div>
-              <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t text-center"><div><div className="text-lg font-bold text-orange-600">{b.studentsCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Students</div></div><div><div className="text-sm font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div><div className="text-[10px] text-slate-500 uppercase">Collected</div></div><div><div className="text-sm font-bold text-red-500">{formatINR(b.pendingRevenue)}</div><div className="text-[10px] text-slate-500 uppercase">Pending</div></div></div>
+              <div className={`grid ${showFinance ? 'grid-cols-3' : 'grid-cols-1'} gap-2 mt-4 pt-4 border-t text-center`}><div><div className="text-lg font-bold text-orange-600">{b.studentsCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Students</div></div>{showFinance && <><div><div className="text-sm font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div><div className="text-[10px] text-slate-500 uppercase">Collected</div></div><div><div className="text-sm font-bold text-red-500">{formatINR(b.pendingRevenue)}</div><div className="text-[10px] text-slate-500 uppercase">Pending</div></div></>}</div>
               <div className="mt-3"><div className="flex items-center justify-between text-xs mb-1"><span>Enrollment</span><span>{b.studentsCount || 0}/{b.capacity}</span></div><Progress value={((b.studentsCount || 0) / (b.capacity || 1)) * 100} className="h-2" /></div>
             </CardContent>
           </Card>
@@ -2696,7 +2816,7 @@ function Courses({ currentUser }) {
             <CardContent className="p-5">
               <div className="flex items-start justify-between"><div className="font-bold text-lg leading-tight">{c.name}</div>{isAdmin && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(c.id)}><Trash2 className="w-3.5 h-3.5" /></Button>}</div>
               <div className="text-sm text-slate-500 mt-2 line-clamp-2">{c.description}</div>
-              <div className="mt-4 pt-4 border-t"><div className="text-xs text-slate-500 uppercase">Course Fee</div><div className="text-2xl font-black text-orange-600">{formatINR(c.fee)}</div></div>
+              {c.fee !== undefined && <div className="mt-4 pt-4 border-t"><div className="text-xs text-slate-500 uppercase">Course Fee</div><div className="text-2xl font-black text-orange-600">{formatINR(c.fee)}</div></div>}
               <div className="grid grid-cols-2 gap-2 mt-4 text-center"><div className="p-2 rounded-lg bg-slate-100"><div className="text-lg font-bold">{c.studentsCount}</div><div className="text-[10px] text-slate-500 uppercase">Students</div></div><div className="p-2 rounded-lg bg-slate-100"><div className="text-lg font-bold">{c.batchesCount}</div><div className="text-[10px] text-slate-500 uppercase">Batches</div></div></div>
             </CardContent>
           </Card>
@@ -2727,7 +2847,7 @@ function LMS({ currentUser }) {
   const [lessonOpen, setLessonOpen] = useState(false);
   const [lessonForm, setLessonForm] = useState({ moduleId: '', title: '', type: 'video', contentUrl: '', description: '', duration: '' });
   const [activeLesson, setActiveLesson] = useState(null);
-  const isAdmin = ['super_admin', 'faculty', 'academic_manager'].includes(currentUser?.role);
+  const isAdmin = can(currentUser, 'lms.manage');
 
   const loadCourse = async (courseId) => {
     const r = await api(`/lms/course/${courseId}`);
@@ -2831,7 +2951,7 @@ function Assignments({ currentUser }) {
   const [submissions, setSubmissions] = useState([]);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitForm, setSubmitForm] = useState({ fileUrl: '', notes: '' });
-  const isAdmin = ['super_admin', 'faculty', 'academic_manager'].includes(currentUser?.role);
+  const isAdmin = can(currentUser, 'assignments.manage');
 
   const load = async () => {
     const url = currentUser?.role === 'student' ? '/assignments/my' : `/assignments${batchFilter !== 'all' ? '?batchId=' + batchFilter : ''}`;
@@ -3016,6 +3136,7 @@ function UserManagement({ currentUser: me }) {
   const [editUser, setEditUser] = useState(null);
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'counselor', phone: '', specialization: '', commissionPercent: 0 });
   const [showPwFor, setShowPwFor] = useState(null);
+  const [permUser, setPermUser] = useState(null);
   const courses = useCourses();
   const load = () => api('/users').then(r => setUsers(r.users));
   useEffect(() => { load(); }, []);
@@ -3041,7 +3162,7 @@ function UserManagement({ currentUser: me }) {
           <TableCell className="text-sm">{u.phone || '—'}</TableCell>
           <TableCell><div className="flex items-center gap-2"><span className="font-mono text-xs">{showPwFor === u.id ? (u.plainPassword || 'N/A') : '••••••••'}</span><button onClick={() => setShowPwFor(showPwFor === u.id ? null : u.id)} className="text-slate-400">{showPwFor === u.id ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button></div></TableCell>
           <TableCell className="text-xs text-slate-500">{(u.createdAt || '').slice(0,10)}</TableCell>
-          <TableCell><div className="flex gap-1"><Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(u)}><Edit3 className="w-3.5 h-3.5" /></Button>{u.id !== me.id && <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => del(u)}><Trash2 className="w-3.5 h-3.5" /></Button>}</div></TableCell>
+          <TableCell><div className="flex gap-1">{u.role !== 'super_admin' && <Button size="icon" variant="ghost" className="h-8 w-8 text-orange-600" title="Permissions for this user" onClick={() => setPermUser(u)}><ShieldCheck className="w-3.5 h-3.5" /></Button>}<Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(u)}><Edit3 className="w-3.5 h-3.5" /></Button>{u.id !== me.id && <Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => del(u)}><Trash2 className="w-3.5 h-3.5" /></Button>}</div></TableCell>
         </TableRow>))}</TableBody>
       </Table></CardContent></Card>
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
@@ -3058,6 +3179,106 @@ function UserManagement({ currentUser: me }) {
           <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={submit} className="bg-orange-500 hover:bg-orange-600 text-white">{editUser ? 'Update' : 'Create'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      <UserPermissionsDialog user={permUser} onClose={() => setPermUser(null)} onSaved={load} />
+    </div>
+  );
+}
+
+// ---------------- PER-USER PERMISSION OVERRIDES ----------------
+function UserPermissionsDialog({ user, onClose, onSaved }) {
+  const [roleDefaults, setRoleDefaults] = useState(null);
+  const [overrides, setOverrides] = useState({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    setOverrides({ ...(user.permOverrides || {}) });
+    api('/permissions').then(r => setRoleDefaults(r.roles[user.role] || {})).catch(e => toast.error(e.message));
+  }, [user]);
+  if (!user) return null;
+  const setMode = (k, mode) => setOverrides(o => { const n = { ...o }; if (mode === 'role') delete n[k]; else n[k] = mode === 'allow'; return n; });
+  const save = async () => {
+    setSaving(true);
+    try { await api(`/users/${user.id}`, { method: 'PATCH', body: JSON.stringify({ permOverrides: overrides }) }); notify('Permissions saved', user.name + ' will see the change on next refresh'); onSaved(); onClose(); }
+    catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-orange-500" /> Permissions · {user.name}</DialogTitle>
+          <DialogDescription>Role: {ROLE_META[user.role]?.label}. "Role default" follows the settings in Roles & Permissions. Use Allow / Deny to give this one person different access.</DialogDescription>
+        </DialogHeader>
+        {!roleDefaults ? <div className="py-8 text-center text-slate-500">Loading...</div> : PERMISSION_GROUPS.map(g => (
+          <div key={g.key} className="mt-2">
+            <div className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">{g.label}</div>
+            <div className="space-y-1.5">{g.items.map(it => {
+              const mode = overrides[it.key] === undefined ? 'role' : overrides[it.key] ? 'allow' : 'deny';
+              const effective = mode === 'role' ? !!roleDefaults[it.key] : mode === 'allow';
+              return (
+                <div key={it.key} className="flex items-center justify-between gap-3 p-2.5 rounded-xl border bg-white">
+                  <div className="min-w-0"><div className="text-sm font-medium">{it.label}</div><div className={`text-[11px] ${effective ? 'text-emerald-600' : 'text-slate-400'}`}>{effective ? 'Has access' : 'No access'}{mode === 'role' ? ' (role default)' : ' (custom for this user)'}</div></div>
+                  <div className="flex bg-slate-100 rounded-full p-0.5 flex-shrink-0">{[['role', 'Role default'], ['allow', 'Allow'], ['deny', 'Deny']].map(([m, l]) => (
+                    <button key={m} onClick={() => setMode(it.key, m)} className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${mode === m ? (m === 'allow' ? 'bg-emerald-500 text-white' : m === 'deny' ? 'bg-red-500 text-white' : 'bg-white text-slate-900 shadow') : 'text-slate-500'}`}>{l}</button>
+                  ))}</div>
+                </div>
+              );
+            })}</div>
+          </div>
+        ))}
+        <DialogFooter><Button variant="outline" onClick={() => setOverrides({})}><RotateCcw className="w-4 h-4 mr-1" /> Reset all to role default</Button><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={saving} onClick={save} className="bg-orange-500 hover:bg-orange-600 text-white">{saving ? 'Saving...' : 'Save'}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------- ROLES & PERMISSIONS (Super Admin) ----------------
+function RolesPermissions() {
+  const [data, setData] = useState(null);
+  const [roles, setRoles] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const load = () => api('/permissions').then(r => { setData(r); setRoles(JSON.parse(JSON.stringify(r.roles))); setDirty(false); }).catch(e => toast.error(e.message));
+  useEffect(() => { load(); }, []);
+  if (!data) return <div className="text-slate-500 flex items-center justify-center h-64"><div className="animate-pulse">Loading...</div></div>;
+  const toggle = (role, key) => { setRoles(r => ({ ...r, [role]: { ...r[role], [key]: !r[role]?.[key] } })); setDirty(true); };
+  const resetDefaults = () => { if (!confirm('Reset all roles to the recommended default permissions?')) return; setRoles(JSON.parse(JSON.stringify(data.defaults))); setDirty(true); };
+  const save = async () => {
+    setSaving(true);
+    try { await api('/permissions', { method: 'PATCH', body: JSON.stringify({ roles }) }); notify('Permissions saved', 'Users will see the change on their next refresh / login'); load(); }
+    catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div><h1 className="text-3xl font-bold flex items-center gap-2"><ShieldCheck className="w-7 h-7 text-orange-500" /> Roles & Permissions</h1><p className="text-slate-500">Decide what each role can see and do. Super Admin always has full access. For one specific person, use the shield button in User Management.</p></div>
+        <div className="flex gap-2"><Button variant="outline" className="rounded-full" onClick={resetDefaults}><RotateCcw className="w-4 h-4 mr-1" /> Recommended defaults</Button><Button disabled={!dirty || saving} onClick={save} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white">{saving ? 'Saving...' : dirty ? 'Save changes' : 'Saved'}</Button></div>
+      </div>
+      <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-0 overflow-x-auto">
+        <Table>
+          <TableHeader className="bg-slate-50"><TableRow><TableHead className="min-w-[260px]">Permission</TableHead><TableHead className="text-center"><div className="flex items-center justify-center gap-1"><Lock className="w-3 h-3" /> Super Admin</div></TableHead>{CONFIGURABLE_ROLES.map(r => <TableHead key={r} className="text-center whitespace-nowrap">{ROLE_META[r]?.label}</TableHead>)}</TableRow></TableHeader>
+          <TableBody>
+            {PERMISSION_GROUPS.map(g => (
+              <Fragment key={g.key}>
+                <TableRow className="bg-orange-50/60 hover:bg-orange-50/60"><TableCell colSpan={CONFIGURABLE_ROLES.length + 2} className="text-xs font-bold uppercase tracking-widest text-orange-700">{g.label}</TableCell></TableRow>
+                {g.items.map(it => (
+                  <TableRow key={it.key}>
+                    <TableCell className="text-sm font-medium">{it.label}</TableCell>
+                    <TableCell className="text-center"><Switch checked disabled /></TableCell>
+                    {CONFIGURABLE_ROLES.map(r => <TableCell key={r} className="text-center"><Switch checked={!!roles[r]?.[it.key]} onCheckedChange={() => toggle(r, it.key)} /></TableCell>)}
+                  </TableRow>
+                ))}
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent></Card>
+      <Card className="rounded-2xl border-0 shadow-sm bg-slate-50"><CardContent className="p-4 text-sm text-slate-600 space-y-1">
+        <div><b>Only own batches</b>: Faculty sees only batches where they are the assigned faculty, and only students, assignments and community posts of those batches. Other faculty are hidden.</div>
+        <div><b>See ALL fees</b>: amounts, revenue, course prices, batch collections and faculty commission. When off, these are hidden everywhere (dashboard, batches, courses).</div>
+        <div><b>See only OWN fees</b>: for students — they see only their own total, paid and pending amount.</div>
+      </CardContent></Card>
     </div>
   );
 }
@@ -3303,6 +3524,12 @@ function App() {
   }, []);
   useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('sidebar-collapsed', collapsed ? '1' : '0'); }, [collapsed]);
 
+  useEffect(() => {
+    if (user && !canOpen(user, active)) {
+      const first = ['dashboard', 'admissions', 'students', 'fees', 'batches', 'lms', 'assignments', 'community', 'settings'].find(k => canOpen(user, k));
+      if (first) setActive(first);
+    }
+  }, [user]);
   const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard'); };
   if (booting) return <div className="min-h-screen flex items-center justify-center text-slate-500">Loading...</div>;
   if (!user) return <LoginScreen onLogin={setUser} />;
@@ -3318,19 +3545,23 @@ function App() {
             <div className="w-5" />
           </header>
           <div className="p-4 md:p-6 lg:p-8">
+            {!canOpen(user, active) && <div className="text-center py-24 text-slate-500"><Lock className="w-10 h-10 mx-auto mb-3 text-slate-300" />You do not have access to this section.</div>}
+            {canOpen(user, active) && <>
             {active === 'dashboard' && <Dashboard user={user} goTo={setActive} />}
             {active === 'admissions' && <Admissions currentUser={user} />}
             {active === 'students' && <Students currentUser={user} />}
-            {active === 'fees' && <Fees currentUser={user} />}
+            {active === 'fees' && (can(user, 'finance.view') ? <Fees currentUser={user} /> : <MyFees />)}
             {active === 'payments' && <PaymentHistory currentUser={user} />}
-            {active === 'faculty' && <Faculty />}
-            {active === 'batches' && <Batches />}
+            {active === 'faculty' && <Faculty currentUser={user} />}
+            {active === 'batches' && <Batches currentUser={user} />}
             {active === 'courses' && <Courses currentUser={user} />}
             {active === 'lms' && <LMS currentUser={user} />}
             {active === 'assignments' && <Assignments currentUser={user} />}
             {active === 'users' && <UserManagement currentUser={user} />}
+            {active === 'roles' && <RolesPermissions />}
             {active === 'community' && <Community currentUser={user} />}
             {active === 'settings' && <SettingsPage currentUser={user} onUserUpdate={setUser} />}
+            </>}
           </div>
         </main>
       </div>

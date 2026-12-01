@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
+import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
 const ok = (data, status = 200) => NextResponse.json(data, { status });
 const err = (message, status = 400) => NextResponse.json({ error: message }, { status });
@@ -23,6 +24,39 @@ async function currentUser(request) {
   if (!t) return null;
   const db = await getDb();
   return db.collection('users').findOne({ id: t.id });
+}
+
+// ---------------- PERMISSIONS ----------------
+const forbidden = () => err('Forbidden — you do not have permission for this', 403);
+
+async function getRoleConfig(db) {
+  const doc = await db.collection('settings').findOne({ key: 'role_permissions' });
+  return doc?.value || {};
+}
+
+// Builds the access context for the logged-in user: permissions + which batches they may see.
+async function getCtx(db, request) {
+  const me = await currentUser(request);
+  if (!me) return null;
+  const perms = resolvePermissions(me, await getRoleConfig(db));
+  const isSuper = me.role === 'super_admin';
+  const can = (k) => isSuper || !!perms[k];
+  // limitBatches: null = all batches; array = only these batch ids
+  let limitBatches = null;
+  if (me.role === 'student') limitBatches = me.batchId ? [me.batchId] : [];
+  else if (!isSuper && perms['scope.own_batches']) {
+    const mine = await db.collection('batches').find({ facultyId: me.id }, { projection: { id: 1 } }).toArray();
+    limitBatches = mine.map(b => b.id);
+  }
+  const inScope = (batchId) => limitBatches === null || (!!batchId && limitBatches.includes(batchId));
+  return { me, perms, can, isSuper, limitBatches, inScope };
+}
+
+function safeUser(u, ctx) {
+  if (!u) return u;
+  const { password, _id, ...rest } = u;
+  if (!ctx.can('students.view_passwords') && !(ctx.isSuper)) delete rest.plainPassword;
+  return rest;
 }
 
 function buildInstallments(total, count, startDate = '2025-06-15') {
@@ -103,43 +137,66 @@ export async function GET(request, { params }) {
   try {
     if (route === '' || route === 'health') return ok({ status: 'ok' });
     if (route === 'seed') return ok(await seedDemoData());
-    if (route === 'seed/reset') return ok(await seedDemoData(true));
+
+    // Everything below requires a logged-in user
+    const ctx = await getCtx(db, request);
+    if (!ctx) return err('Unauthorized', 401);
+    const { can } = ctx;
+
+    if (route === 'seed/reset') {
+      if (!ctx.isSuper) return forbidden();
+      return ok(await seedDemoData(true));
+    }
 
     if (route === 'auth/me') {
-      const u = await requireAuth(request); if (!u) return err('Unauthorized', 401);
-      const user = await db.collection('users').findOne({ id: u.id }, { projection: { password: 0, _id: 0 } });
-      return ok({ user });
+      const user = await db.collection('users').findOne({ id: ctx.me.id }, { projection: { password: 0, _id: 0 } });
+      return ok({ user: { ...user, permissions: ctx.perms } });
+    }
+
+    // ROLES & PERMISSIONS (Super Admin only)
+    if (route === 'permissions') {
+      if (!ctx.isSuper) return forbidden();
+      const roleConfig = await getRoleConfig(db);
+      const roles = {};
+      for (const r of CONFIGURABLE_ROLES) roles[r] = resolvePermissions({ role: r }, roleConfig, {});
+      return ok({ groups: PERMISSION_GROUPS, roles, defaults: DEFAULT_ROLE_PERMISSIONS });
     }
 
     if (route === 'users') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
       let filter = {};
-      if (me.role === 'super_admin') filter = {};
-      else if (['counselor', 'academic_manager'].includes(me.role)) filter = { role: 'student' };
-      else return err('Forbidden', 403);
+      if (ctx.isSuper) filter = {};
+      else if (can('students.manage')) filter = { role: 'student' };
+      else return forbidden();
+      if (!ctx.isSuper && ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
       const users = await db.collection('users').find(filter, { projection: { password: 0, _id: 0 } }).sort({ createdAt: -1 }).toArray();
-      return ok({ users });
+      return ok({ users: users.map(u => safeUser(u, ctx)) });
     }
 
-    // COURSES
+    // COURSES (fee hidden unless finance.view)
     if (route === 'courses') {
       const courses = await db.collection('courses').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      const studentFilter = { role: 'student' };
+      const batchFilter = {};
+      if (ctx.limitBatches) { studentFilter.batchId = { $in: ctx.limitBatches }; batchFilter.id = { $in: ctx.limitBatches }; }
       for (const c of courses) {
-        c.studentsCount = await db.collection('users').countDocuments({ role: 'student', course: c.name });
-        c.batchesCount = await db.collection('batches').countDocuments({ course: c.name });
+        c.studentsCount = await db.collection('users').countDocuments({ ...studentFilter, course: c.name });
+        c.batchesCount = await db.collection('batches').countDocuments({ ...batchFilter, course: c.name });
+        if (!can('finance.view')) delete c.fee;
       }
       return ok({ courses });
     }
 
     if (route === 'leads') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('admissions.view')) return forbidden();
+      const me = ctx.me;
       const filter = me.role === 'sales_manager' ? { assignedTo: me.id } : {};
       const leads = await db.collection('leads').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       return ok({ leads });
     }
 
     if (route === 'leads/today-followups') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('admissions.view')) return forbidden();
+      const me = ctx.me;
       const today = new Date().toISOString().slice(0, 10);
       const filter = { followupDate: { $lte: today }, status: { $nin: ['onboarded', 'confirmed'] } };
       if (me.role === 'sales_manager') filter.assignedTo = me.id;
@@ -149,7 +206,8 @@ export async function GET(request, { params }) {
 
     // UNIFIED FOLLOWUP VIEW with tab bucketing
     if (route === 'followups/all') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('admissions.view')) return forbidden();
+      const me = ctx.me;
       const today = new Date(); today.setHours(0,0,0,0);
       const todayStr = today.toISOString().slice(0,10);
       const in7 = new Date(today); in7.setDate(in7.getDate() + 7); const in7Str = in7.toISOString().slice(0,10);
@@ -166,7 +224,7 @@ export async function GET(request, { params }) {
 
     // SALES MANAGERS list (for assigning leads)
     if (route === 'sales-managers') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('admissions.view')) return forbidden();
       const managers = await db.collection('users').find({ role: 'sales_manager' }, { projection: { _id: 0, password: 0, plainPassword: 0 } }).toArray();
       // Count leads per manager
       for (const m of managers) {
@@ -178,43 +236,64 @@ export async function GET(request, { params }) {
     }
 
     if (route === 'students') {
-      const students = await db.collection('users').find({ role: 'student' }, { projection: { _id: 0, password: 0 } }).sort({ createdAt: -1 }).toArray();
-      return ok({ students });
+      if (!can('students.view') && !can('finance.view')) return forbidden();
+      const filter = { role: 'student' };
+      if (ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
+      const students = await db.collection('users').find(filter, { projection: { _id: 0, password: 0 } }).sort({ createdAt: -1 }).toArray();
+      return ok({ students: students.map(s => safeUser(s, ctx)) });
     }
 
     if (route === 'faculty') {
-      const faculty = await db.collection('users').find({ role: 'faculty' }, { projection: { _id: 0, password: 0 } }).toArray();
+      // Faculty list is needed to assign batches, so batches.manage also allows it
+      if (!can('faculty.view') && !can('batches.manage')) return forbidden();
+      const filter = { role: 'faculty' };
+      if (ctx.limitBatches && !ctx.isSuper) filter.id = ctx.me.id; // scoped users only see themselves
+      const faculty = await db.collection('users').find(filter, { projection: { _id: 0, password: 0, plainPassword: 0 } }).toArray();
       for (const f of faculty) {
         f.studentsCount = await db.collection('users').countDocuments({ role: 'student', mentorId: f.id });
         f.batchesCount = await db.collection('batches').countDocuments({ facultyId: f.id });
-        // Commission earnings
-        if (f.commissionPercent) {
-          const fees = await db.collection('fees').find({ course: f.specialization }).toArray();
-          const totalPaid = fees.reduce((a, x) => a + (x.paidAmount || 0), 0);
-          f.commissionEarned = Math.round(totalPaid * (f.commissionPercent / 100));
-        }
+        // Commission earnings — finance only
+        if (can('finance.view')) {
+          if (f.commissionPercent) {
+            const fees = await db.collection('fees').find({ course: f.specialization }).toArray();
+            const totalPaid = fees.reduce((a, x) => a + (x.paidAmount || 0), 0);
+            f.commissionEarned = Math.round(totalPaid * (f.commissionPercent / 100));
+          }
+        } else { delete f.commissionPercent; delete f.commissionEarned; }
       }
       return ok({ faculty });
     }
 
     if (route === 'batches') {
-      const batches = await db.collection('batches').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      const filter = {};
+      if (ctx.limitBatches) filter.id = { $in: ctx.limitBatches };
+      const batches = await db.collection('batches').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const b of batches) {
         b.studentsCount = await db.collection('users').countDocuments({ role: 'student', batchId: b.id });
-        const fees = await db.collection('fees').find({ batchId: b.id }).toArray();
-        b.totalRevenue = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
-        b.pendingRevenue = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
+        if (can('finance.view')) {
+          const fees = await db.collection('fees').find({ batchId: b.id }).toArray();
+          b.totalRevenue = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
+          b.pendingRevenue = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
+        }
       }
       return ok({ batches });
     }
 
     if (route === 'fees') {
-      const fees = await db.collection('fees').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      let filter;
+      if (can('finance.view')) filter = {};
+      else if (can('finance.own_fees')) filter = { studentId: ctx.me.id };
+      else return forbidden();
+      const fees = await db.collection('fees').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       return ok({ fees });
     }
 
     if (route === 'fees/stats') {
-      const fees = await db.collection('fees').find({}).toArray();
+      let filter;
+      if (can('finance.view')) filter = {};
+      else if (can('finance.own_fees')) filter = { studentId: ctx.me.id };
+      else return forbidden();
+      const fees = await db.collection('fees').find(filter).toArray();
       const totalRevenue = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
       const pendingRevenue = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
       const fullyPaid = fees.filter(f => f.status === 'paid').length;
@@ -232,20 +311,23 @@ export async function GET(request, { params }) {
 
     // EXPENSES (Super Admin only)
     if (route === 'expenses') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      if (me.role !== 'super_admin') return err('Forbidden', 403);
+      if (!ctx.isSuper) return forbidden();
       const expenses = await db.collection('expenses').find({}, { projection: { _id: 0 } }).sort({ date: -1, createdAt: -1 }).toArray();
       return ok({ expenses });
     }
 
     // PAYMENT HISTORY (all fee collections)
     if (route === 'payments') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      const payments = await db.collection('payments').find({}, { projection: { _id: 0 } }).sort({ paidAt: -1 }).toArray();
+      let filter;
+      if (can('finance.view')) filter = {};
+      else if (can('finance.own_fees')) filter = { studentId: ctx.me.id };
+      else return forbidden();
+      const payments = await db.collection('payments').find(filter, { projection: { _id: 0 } }).sort({ paidAt: -1 }).toArray();
       return ok({ payments });
     }
     if (route === 'payments/stats') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('finance.view')) return forbidden();
+      const me = ctx.me;
       const payments = await db.collection('payments').find({}).toArray();
       const totalReceived = payments.reduce((a, p) => a + (Number(p.amount) || 0), 0);
       const byMode = { cash: 0, upi: 0, bank_transfer: 0, card: 0, cheque: 0 };
@@ -283,8 +365,7 @@ export async function GET(request, { params }) {
     }
 
     if (route === 'expenses/stats') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      if (me.role !== 'super_admin') return err('Forbidden', 403);
+      if (!ctx.isSuper) return forbidden();
       const expenses = await db.collection('expenses').find({}).toArray();
       const totalExpenses = expenses.reduce((a, e) => a + (Number(e.amount) || 0), 0);
       const fees = await db.collection('fees').find({}).toArray();
@@ -305,34 +386,77 @@ export async function GET(request, { params }) {
     }
 
     if (route === 'dashboard/stats') {
-      const [totalStudents, totalLeads, totalBatches, totalFaculty, totalCourses] = await Promise.all([
-        db.collection('users').countDocuments({ role: 'student' }),
-        db.collection('leads').countDocuments({}),
-        db.collection('batches').countDocuments({}),
-        db.collection('users').countDocuments({ role: 'faculty' }),
+      const me = ctx.me;
+      const showFinance = can('finance.view');
+      const showLeads = can('admissions.view');
+      const studentFilter = { role: 'student' };
+      const batchFilter = {};
+      if (ctx.limitBatches) { studentFilter.batchId = { $in: ctx.limitBatches }; batchFilter.id = { $in: ctx.limitBatches }; }
+      const leadFilter = me.role === 'sales_manager' ? { assignedTo: me.id } : {};
+      const [totalStudents, totalBatches, totalFaculty, totalCourses] = await Promise.all([
+        db.collection('users').countDocuments(studentFilter),
+        db.collection('batches').countDocuments(batchFilter),
+        can('faculty.view') ? db.collection('users').countDocuments({ role: 'faculty' }) : Promise.resolve(null),
         db.collection('courses').countDocuments({}),
       ]);
-      const fees = await db.collection('fees').find({}).toArray();
-      const totalRevenue = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
-      const pendingRevenue = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
-      const leads = await db.collection('leads').find({}).toArray();
-      const pipelineCount = {};
-      for (const l of leads) pipelineCount[l.status] = (pipelineCount[l.status] || 0) + 1;
-      const confirmedAdmissions = (pipelineCount.confirmed || 0) + (pipelineCount.fees_pending || 0) + (pipelineCount.onboarded || 0);
-      const conversionRate = leads.length > 0 ? Math.round((confirmedAdmissions / leads.length) * 100) : 0;
+      let totalRevenue = null, pendingRevenue = null;
+      if (showFinance) {
+        const fees = await db.collection('fees').find({}).toArray();
+        totalRevenue = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
+        pendingRevenue = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
+      }
+      let totalLeads = 0, pipelineCount = {}, conversionRate = 0, todaysFollowups = 0;
+      if (showLeads) {
+        const leads = await db.collection('leads').find(leadFilter).toArray();
+        totalLeads = leads.length;
+        for (const l of leads) pipelineCount[l.status] = (pipelineCount[l.status] || 0) + 1;
+        const confirmedAdmissions = (pipelineCount.confirmed || 0) + (pipelineCount.fees_pending || 0) + (pipelineCount.onboarded || 0);
+        conversionRate = leads.length > 0 ? Math.round((confirmedAdmissions / leads.length) * 100) : 0;
+        const today = new Date().toISOString().slice(0, 10);
+        todaysFollowups = await db.collection('leads').countDocuments({ ...leadFilter, followupDate: { $lte: today }, status: { $nin: ['onboarded', 'confirmed'] } });
+      }
       const days = ['Su','Mo','Tu','We','Th','Fr','Sa'];
       const weekly = days.map(d => ({ day: d, hours: 2 + Math.floor(Math.random() * 6) }));
-      const recentStudents = await db.collection('users').find({ role: 'student' }).sort({ createdAt: -1 }).limit(3).toArray();
-      const today = new Date().toISOString().slice(0, 10);
-      const todaysFollowups = await db.collection('leads').countDocuments({ followupDate: { $lte: today }, status: { $nin: ['onboarded', 'confirmed'] } });
-      return ok({ totalStudents, totalLeads, totalBatches, totalFaculty, totalCourses, totalRevenue, pendingRevenue, pipelineCount, conversionRate, weekly, recentStudents: recentStudents.map(s => ({ id: s.id, name: s.name, course: s.course, batch: s.batchName })), todaysFollowups });
+      const recentStudents = can('students.view') ? await db.collection('users').find(studentFilter).sort({ createdAt: -1 }).limit(3).toArray() : [];
+
+      // Student's personal summary (own fees only)
+      let mySummary = null;
+      if (me.role === 'student') {
+        const myFees = can('finance.own_fees') ? await db.collection('fees').find({ studentId: me.id }).toArray() : [];
+        const insts = myFees.flatMap(f => (f.installments || []).filter(i => !i.paid));
+        insts.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+        const myAssignments = me.batchId ? await db.collection('assignments').find({ batchId: me.batchId }).toArray() : [];
+        const mySubs = await db.collection('submissions').countDocuments({ studentId: me.id });
+        const lessonsDone = await db.collection('lessonProgress').countDocuments({ studentId: me.id });
+        mySummary = {
+          course: me.course || '', batchName: me.batchName || '', mentorName: me.mentorName || '', xp: me.xp || 0,
+          showFees: can('finance.own_fees'),
+          totalFee: myFees.reduce((a, f) => a + (f.totalAmount || 0), 0),
+          paid: myFees.reduce((a, f) => a + (f.paidAmount || 0), 0),
+          pending: myFees.reduce((a, f) => a + (f.pendingAmount || 0), 0),
+          nextDue: insts[0] ? { amount: insts[0].amount, dueDate: insts[0].dueDate, label: insts[0].label } : null,
+          assignmentsTotal: myAssignments.length, assignmentsSubmitted: mySubs, lessonsDone,
+        };
+      }
+      return ok({
+        access: { finance: showFinance, leads: showLeads },
+        totalStudents, totalLeads, totalBatches, totalFaculty, totalCourses, totalRevenue, pendingRevenue, pipelineCount, conversionRate, weekly,
+        recentStudents: recentStudents.map(s => ({ id: s.id, name: s.name, course: s.course, batch: s.batchName })),
+        todaysFollowups, mySummary,
+      });
     }
 
     // COMMUNITY
     if (route === 'community/posts') {
       const url = new URL(request.url);
       const batchId = url.searchParams.get('batchId');
-      const filter = batchId && batchId !== 'all' ? (batchId === 'global' ? { batchId: null } : { batchId }) : {};
+      if (!can('community.view')) return forbidden();
+      let filter = batchId && batchId !== 'all' ? (batchId === 'global' ? { batchId: null } : { batchId }) : {};
+      if (ctx.limitBatches) {
+        // Scoped users: global posts + their own batches only
+        if (batchId && batchId !== 'all' && batchId !== 'global' && !ctx.inScope(batchId)) return ok({ posts: [] });
+        if (!batchId || batchId === 'all') filter = { $or: [{ batchId: null }, { batchId: { $exists: false } }, { batchId: { $in: ctx.limitBatches } }] };
+      }
       const posts = await db.collection('posts').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const post of posts) {
         post.commentsCount = await db.collection('comments').countDocuments({ postId: post.id });
@@ -341,20 +465,27 @@ export async function GET(request, { params }) {
     }
 
     if (p[0] === 'community' && p[1] === 'posts' && p[2] && p[3] === 'comments') {
+      if (!can('community.view')) return forbidden();
+      const post = await db.collection('posts').findOne({ id: p[2] });
+      if (post?.batchId && !ctx.inScope(post.batchId)) return forbidden();
       const comments = await db.collection('comments').find({ postId: p[2] }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray();
       return ok({ comments });
     }
 
     if (route === 'community/leaderboard') {
-      const users = await db.collection('users').find({ role: 'student' }, { projection: { _id: 0, password: 0, plainPassword: 0 } }).toArray();
+      if (!can('community.view')) return forbidden();
+      // Only public fields — no phone, address, aadhaar etc.
+      const users = await db.collection('users').find({ role: 'student' }, { projection: { _id: 0, id: 1, name: 1, xp: 1, course: 1, batchName: 1, avatar: 1 } }).toArray();
       users.sort((a, b) => (b.xp || 0) - (a.xp || 0));
       return ok({ leaderboard: users.slice(0, 20) });
     }
 
     // LMS
     if (p[0] === 'lms' && p[1] === 'course' && p[2]) {
+      if (!can('lms.view')) return forbidden();
       const courseId = p[2];
       const course = await db.collection('courses').findOne({ id: courseId }, { projection: { _id: 0 } });
+      if (course && !can('finance.view')) delete course.fee;
       const modules = await db.collection('modules').find({ courseId }, { projection: { _id: 0 } }).sort({ order: 1 }).toArray();
       for (const m of modules) {
         m.lessons = await db.collection('lessons').find({ moduleId: m.id }, { projection: { _id: 0 } }).sort({ order: 1 }).toArray();
@@ -363,7 +494,7 @@ export async function GET(request, { params }) {
     }
 
     if (route === 'lms/my-progress') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      const me = ctx.me;
       const progress = await db.collection('lessonProgress').find({ studentId: me.id }, { projection: { _id: 0 } }).toArray();
       return ok({ progress });
     }
@@ -372,7 +503,12 @@ export async function GET(request, { params }) {
     if (route === 'assignments') {
       const url = new URL(request.url);
       const batchId = url.searchParams.get('batchId');
-      const filter = batchId && batchId !== 'all' ? { batchId } : {};
+      if (!can('assignments.view')) return forbidden();
+      let filter = batchId && batchId !== 'all' ? { batchId } : {};
+      if (ctx.limitBatches) {
+        if (batchId && batchId !== 'all' && !ctx.inScope(batchId)) return ok({ assignments: [] });
+        if (!batchId || batchId === 'all') filter = { batchId: { $in: ctx.limitBatches } };
+      }
       const assignments = await db.collection('assignments').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const a of assignments) {
         a.submissionsCount = await db.collection('submissions').countDocuments({ assignmentId: a.id });
@@ -381,13 +517,17 @@ export async function GET(request, { params }) {
     }
 
     if (p[0] === 'assignments' && p[1] && p[2] === 'submissions') {
+      if (!can('assignments.manage')) return forbidden();
+      const asg = await db.collection('assignments').findOne({ id: p[1] });
+      if (asg && !ctx.inScope(asg.batchId)) return forbidden();
       const subs = await db.collection('submissions').find({ assignmentId: p[1] }, { projection: { _id: 0 } }).sort({ submittedAt: -1 }).toArray();
       return ok({ submissions: subs });
     }
 
     if (route === 'assignments/my') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      const filter = me.role === 'student' ? { batchId: me.batchId } : {};
+      const me = ctx.me;
+      if (!can('assignments.view')) return forbidden();
+      const filter = me.role === 'student' ? { batchId: me.batchId || '__none__' } : (ctx.limitBatches ? { batchId: { $in: ctx.limitBatches } } : {});
       const assignments = await db.collection('assignments').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const a of assignments) {
         const my = await db.collection('submissions').findOne({ assignmentId: a.id, studentId: me.id }, { projection: { _id: 0 } });
@@ -400,6 +540,7 @@ export async function GET(request, { params }) {
     if (route === 'folders') {
       const url = new URL(request.url);
       const type = url.searchParams.get('type') || 'student';
+      if (!can('students.view') && !can('admissions.view') && !can('finance.view')) return forbidden();
       const folders = await db.collection('folders').find({ type }, { projection: { _id: 0 } }).toArray();
       return ok({ folders });
     }
@@ -408,7 +549,12 @@ export async function GET(request, { params }) {
     if (route === 'messages') {
       const url = new URL(request.url);
       const studentId = url.searchParams.get('studentId');
+      if (!can('students.view')) return forbidden();
       const filter = studentId ? { studentId } : {};
+      if (ctx.limitBatches) {
+        const allowed = (await db.collection('users').find({ role: 'student', batchId: { $in: ctx.limitBatches } }, { projection: { id: 1 } }).toArray()).map(u => u.id);
+        filter.studentId = studentId ? (allowed.includes(studentId) ? studentId : '__none__') : { $in: allowed };
+      }
       const msgs = await db.collection('messages').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       return ok({ messages: msgs });
     }
@@ -434,7 +580,8 @@ export async function POST(request, { params }) {
       if (!okPw) return err('Invalid credentials', 401);
       const token = signToken({ id: user.id, email: user.email, role: user.role });
       const { password: _p, _id, ...safe } = user;
-      return ok({ user: safe, token });
+      const permissions = resolvePermissions(user, await getRoleConfig(db));
+      return ok({ user: { ...safe, permissions }, token });
     }
 
     if (route === 'auth/change-password') {
@@ -456,6 +603,11 @@ export async function POST(request, { params }) {
       await db.collection('users').updateOne({ id: me.id }, { $set: { email: newEmail } });
       return ok({ success: true });
     }
+
+    // Everything below requires a logged-in user
+    const ctx = await getCtx(db, request);
+    if (!ctx) return err('Unauthorized', 401);
+    const { can } = ctx;
 
     if (route === 'users') {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
@@ -485,7 +637,8 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'leads') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('admissions.view')) return forbidden();
+      const me = ctx.me;
       const body = await request.json();
       // Auto-assign: sales_manager → self; others can specify assignedTo or leave unassigned
       let assignedTo = body.assignedTo || null;
@@ -503,9 +656,9 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'students') {
-      const me = await currentUser(request);
-      if (!me || !['super_admin', 'counselor', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('students.manage')) return forbidden();
       const body = await request.json();
+      if (ctx.limitBatches && !ctx.inScope(body.batchId)) return err('You can only add students to your own batches', 403);
       const { firstName, lastName, email, phone, dob, gender, aadhaar, address, city, state, pincode, parentName, parentPhone, parentOccupation, source, course, batchId, installmentCount = 3, folderId, password = 'student@123', totalAmount: manualTotal } = body;
       if (!firstName || !lastName || !email || !course) return err('Missing required fields');
       const existing = await db.collection('users').findOne({ email });
@@ -525,7 +678,8 @@ export async function POST(request, { params }) {
       await db.collection('users').insertOne(user);
 
       const feesMap = await getCourseFees(db);
-      const totalAmount = (manualTotal !== undefined && manualTotal !== null && manualTotal !== '' && Number(manualTotal) > 0) ? Number(manualTotal) : (feesMap[course] || 30000);
+      const useManual = can('finance.view') && manualTotal !== undefined && manualTotal !== null && manualTotal !== '' && Number(manualTotal) > 0;
+      const totalAmount = useManual ? Number(manualTotal) : (feesMap[course] || 30000);
       const installments = buildInstallments(totalAmount, installmentCount);
       const fee = {
         id: uuidv4(), studentId: user.id, studentName: user.name, studentEmail: user.email,
@@ -542,6 +696,7 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'faculty') {
+      if (!can('faculty.manage')) return forbidden();
       const body = await request.json();
       const { name, email, password = 'faculty@123', specialization = '', phone = '', commissionPercent = 0 } = body;
       const existing = await db.collection('users').findOne({ email });
@@ -553,7 +708,10 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'batches') {
+      if (!can('batches.manage')) return forbidden();
       const body = await request.json();
+      if (ctx.limitBatches) body.facultyId = ctx.me.id; // scoped users can only create batches for themselves
+      if (body.facultyId) { const f = await db.collection('users').findOne({ id: body.facultyId }); if (f) body.facultyName = f.name; }
       const batch = { id: uuidv4(), createdAt: new Date().toISOString(), ...body };
       await db.collection('batches').insertOne(batch);
       const { _id, ...safe } = batch;
@@ -561,7 +719,8 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'fees') {
-      const me = await currentUser(request);
+      if (!can('finance.collect')) return forbidden();
+      const me = ctx.me;
       const body = await request.json();
       const { studentId, totalAmount, installmentCount = 3, customInstallments, initialPayment } = body;
       const student = await db.collection('users').findOne({ id: studentId });
@@ -641,7 +800,8 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'fees/pay-installment') {
-      const me = await currentUser(request);
+      if (!can('finance.collect')) return forbidden();
+      const me = ctx.me;
       const { feeId, installmentIndex, method = 'cash', note = '', referenceNo = '', bankName = '' } = await request.json();
       const fee = await db.collection('fees').findOne({ id: feeId });
       if (!fee) return err('Fee not found', 404);
@@ -673,8 +833,8 @@ export async function POST(request, { params }) {
 
     // CREATE EXPENSE (Super Admin only)
     if (route === 'expenses') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      if (me.role !== 'super_admin') return err('Forbidden', 403);
+      if (!ctx.isSuper) return forbidden();
+      const me = ctx.me;
       const { category, amount, description = '', date, paidTo = '', paymentMode = 'cash' } = await request.json();
       if (!category || amount === undefined || amount === null || amount === '') return err('Category and amount required');
       const amt = Number(amount);
@@ -694,8 +854,10 @@ export async function POST(request, { params }) {
 
     // COMMUNITY
     if (route === 'community/posts') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('community.view')) return forbidden();
+      const me = ctx.me;
       const { title, body: content, type = 'discussion', tag = 'General', batchId = null } = await request.json();
+      if (batchId && !ctx.inScope(batchId)) return forbidden();
       const post = { id: uuidv4(), authorId: me.id, authorName: me.name, authorRole: me.role, batchId, title, body: content, type, tag, likes: [], likesCount: 0, createdAt: new Date().toISOString() };
       await db.collection('posts').insertOne(post);
       await awardXP(db, me.id, type === 'question' ? 'question' : 'post');
@@ -729,7 +891,7 @@ export async function POST(request, { params }) {
 
     // LMS
     if (route === 'lms/modules') {
-      const me = await currentUser(request); if (!me || !['super_admin', 'faculty', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('lms.manage')) return forbidden();
       const body = await request.json();
       const module = { id: uuidv4(), courseId: body.courseId, title: body.title, order: body.order || 0, createdAt: new Date().toISOString() };
       await db.collection('modules').insertOne(module);
@@ -738,7 +900,7 @@ export async function POST(request, { params }) {
     }
 
     if (route === 'lms/lessons') {
-      const me = await currentUser(request); if (!me || !['super_admin', 'faculty', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('lms.manage')) return forbidden();
       const body = await request.json();
       const lesson = { id: uuidv4(), moduleId: body.moduleId, courseId: body.courseId, title: body.title, type: body.type || 'video', contentUrl: body.contentUrl || '', description: body.description || '', duration: body.duration || '', order: body.order || 0, createdAt: new Date().toISOString() };
       await db.collection('lessons').insertOne(lesson);
@@ -759,8 +921,10 @@ export async function POST(request, { params }) {
 
     // ASSIGNMENTS
     if (route === 'assignments') {
-      const me = await currentUser(request); if (!me || !['super_admin', 'faculty', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('assignments.manage')) return forbidden();
+      const me = ctx.me;
       const body = await request.json();
+      if (!ctx.inScope(body.batchId)) return err('You can only create assignments for your own batches', 403);
       const a = { id: uuidv4(), title: body.title, description: body.description, batchId: body.batchId, batchName: body.batchName || '', dueDate: body.dueDate, createdBy: me.id, createdByName: me.name, maxScore: body.maxScore || 100, createdAt: new Date().toISOString() };
       await db.collection('assignments').insertOne(a);
       const { _id, ...safe } = a;
@@ -768,7 +932,10 @@ export async function POST(request, { params }) {
     }
 
     if (p[0] === 'assignments' && p[1] && p[2] === 'submit') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      const me = ctx.me;
+      const asg = await db.collection('assignments').findOne({ id: p[1] });
+      if (!asg) return err('Assignment not found', 404);
+      if (me.role === 'student' && asg.batchId !== me.batchId) return forbidden();
       const { fileUrl, notes } = await request.json();
       const existing = await db.collection('submissions').findOne({ assignmentId: p[1], studentId: me.id });
       if (existing) {
@@ -781,15 +948,21 @@ export async function POST(request, { params }) {
     }
 
     if (p[0] === 'assignments' && p[1] === 'grade') {
-      const me = await currentUser(request); if (!me || !['super_admin', 'faculty', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('assignments.manage')) return forbidden();
       const { submissionId, grade, feedback } = await request.json();
+      if (ctx.limitBatches) {
+        const sub = await db.collection('submissions').findOne({ id: submissionId });
+        const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
+        if (!asg || !ctx.inScope(asg.batchId)) return forbidden();
+      }
       await db.collection('submissions').updateOne({ id: submissionId }, { $set: { grade: Number(grade), feedback, gradedAt: new Date().toISOString() } });
       return ok({ success: true });
     }
 
     // FOLDERS
     if (route === 'folders') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('students.manage') && !can('admissions.view')) return forbidden();
+      const me = ctx.me;
       const { name, type = 'student', color = 'orange' } = await request.json();
       if (!name) return err('Name required');
       const folder = { id: uuidv4(), name, type, color, createdBy: me.id, createdAt: new Date().toISOString() };
@@ -800,7 +973,8 @@ export async function POST(request, { params }) {
 
     // MESSAGES (log WhatsApp send)
     if (route === 'messages') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      if (!can('students.view')) return forbidden();
+      const me = ctx.me;
       const { studentId, phone, message, direction = 'outgoing' } = await request.json();
       const msg = { id: uuidv4(), studentId, phone, message, direction, sentBy: me.id, sentByName: me.name, createdAt: new Date().toISOString() };
       await db.collection('messages').insertOne(msg);
@@ -820,6 +994,24 @@ export async function PATCH(request, { params }) {
   const route = p.join('/');
   const db = await getDb();
   try {
+    const ctx = await getCtx(db, request);
+    if (!ctx) return err('Unauthorized', 401);
+    const { can } = ctx;
+
+    // UPDATE ROLE PERMISSIONS (Super Admin only)
+    if (route === 'permissions') {
+      if (!ctx.isSuper) return forbidden();
+      const { roles = {} } = await request.json();
+      const value = {};
+      for (const r of CONFIGURABLE_ROLES) {
+        value[r] = {};
+        for (const k of ALL_PERMISSIONS) if (typeof roles?.[r]?.[k] === 'boolean') value[r][k] = roles[r][k];
+      }
+      await db.collection('settings').updateOne({ key: 'role_permissions' }, { $set: { key: 'role_permissions', value, updatedAt: new Date().toISOString(), updatedBy: ctx.me.id } }, { upsert: true });
+      return ok({ success: true });
+    }
+
+    if (['leads'].includes(p[0]) && !can('admissions.view')) return forbidden();
     if (route === 'leads/status') {
       const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
       const { id, status } = await request.json();
@@ -861,15 +1053,26 @@ export async function PATCH(request, { params }) {
     if (p[0] === 'users' && p[1]) {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
       const body = await request.json();
+      // Per-user permission overrides: { perm: true | false }, missing key = follow role default
+      if (body.permOverrides !== undefined) {
+        const clean = {};
+        for (const k of ALL_PERMISSIONS) if (typeof body.permOverrides?.[k] === 'boolean') clean[k] = body.permOverrides[k];
+        body.permOverrides = clean;
+      }
       const update = { ...body, updatedAt: new Date().toISOString() };
       if (body.password) { update.password = await hashPassword(body.password); update.plainPassword = body.password; }
       await db.collection('users').updateOne({ id: p[1] }, { $set: update });
       return ok({ success: true });
     }
     if (p[0] === 'students' && p[1]) {
-      const me = await currentUser(request);
-      if (!me || !['super_admin', 'counselor', 'academic_manager'].includes(me.role)) return err('Forbidden', 403);
+      if (!can('students.manage')) return forbidden();
       const body = await request.json();
+      delete body.role; delete body.permOverrides; delete body.totalAmount; delete body.installmentCount;
+      if (ctx.limitBatches) {
+        const st = await db.collection('users').findOne({ id: p[1], role: 'student' });
+        if (!st || !ctx.inScope(st.batchId)) return forbidden();
+        if (Object.prototype.hasOwnProperty.call(body, 'batchId') && body.batchId && body.batchId !== 'none' && !ctx.inScope(body.batchId)) return forbidden();
+      }
       if (body.firstName || body.lastName) body.name = `${body.firstName || ''} ${body.lastName || ''}`.trim();
       // Clear-batch sentinel: '', null, 'none' etc. all mean "unassign"
       let batchChange = null;
@@ -882,7 +1085,7 @@ export async function PATCH(request, { params }) {
           if (b) { body.batchName = b.name; body.mentorId = b.facultyId; body.mentorName = b.facultyName; batchChange = { batchId: b.id, batchName: b.name }; }
         }
       }
-      if (body.password) { body.password = await hashPassword(body.password); body.plainPassword = body.password; }
+      if (body.password) { body.plainPassword = body.password; body.password = await hashPassword(body.password); } else { delete body.password; }
       await db.collection('users').updateOne({ id: p[1], role: 'student' }, { $set: { ...body, updatedAt: new Date().toISOString() } });
 
       // Propagate changes to related collections so Fees & Finance / Payment History reflect the transfer
@@ -907,12 +1110,16 @@ export async function PATCH(request, { params }) {
       return ok({ success: true, batchChange });
     }
     if (p[0] === 'batches' && p[1]) {
+      if (!can('batches.manage')) return forbidden();
+      if (!ctx.inScope(p[1])) return forbidden();
       const body = await request.json();
+      if (ctx.limitBatches) body.facultyId = ctx.me.id;
       if (body.facultyId) { const f = await db.collection('users').findOne({ id: body.facultyId }); if (f) body.facultyName = f.name; }
       await db.collection('batches').updateOne({ id: p[1] }, { $set: { ...body, updatedAt: new Date().toISOString() } });
       return ok({ success: true });
     }
     if (p[0] === 'fees' && p[1]) {
+      if (!can('finance.collect')) return forbidden();
       const body = await request.json();
       // Custom installments override
       if (Array.isArray(body.customInstallments)) {
@@ -969,8 +1176,7 @@ export async function PATCH(request, { params }) {
     }
     // UPDATE PAYMENT HISTORY
     if (p[0] === 'payments' && p[1]) {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
-      if (me.role !== 'super_admin' && me.role !== 'academic_manager' && me.role !== 'counselor') return err('Forbidden', 403);
+      if (!can('finance.collect') || !can('finance.view')) return forbidden();
       const body = await request.json();
       const patch = {};
       ['amount','method','note','referenceNo','bankName','receiptNo','paidAt'].forEach(k => { if (body[k] !== undefined) patch[k] = k === 'amount' ? Number(body[k]) : body[k]; });
@@ -1002,6 +1208,9 @@ export async function DELETE(request, { params }) {
   const p = (await params).path || [];
   const db = await getDb();
   try {
+    const ctx = await getCtx(db, request);
+    if (!ctx) return err('Unauthorized', 401);
+    const { can } = ctx;
     if (p[0] === 'leads' && p[1]) {
       const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
       const lead = await db.collection('leads').findOne({ id: p[1] });
@@ -1016,18 +1225,26 @@ export async function DELETE(request, { params }) {
       await db.collection('fees').deleteMany({ studentId: p[1] });
       return ok({ success: true });
     }
-    if (p[0] === 'students' && p[1]) { await db.collection('users').deleteOne({ id: p[1], role: 'student' }); await db.collection('fees').deleteMany({ studentId: p[1] }); return ok({ success: true }); }
-    if (p[0] === 'faculty' && p[1]) { await db.collection('users').deleteOne({ id: p[1], role: 'faculty' }); return ok({ success: true }); }
-    if (p[0] === 'batches' && p[1]) { await db.collection('batches').deleteOne({ id: p[1] }); return ok({ success: true }); }
-    if (p[0] === 'fees' && p[1]) { await db.collection('fees').deleteOne({ id: p[1] }); return ok({ success: true }); }
+    if (p[0] === 'students' && p[1]) {
+      if (!can('students.manage')) return forbidden();
+      if (ctx.limitBatches) { const st = await db.collection('users').findOne({ id: p[1], role: 'student' }); if (!st || !ctx.inScope(st.batchId)) return forbidden(); }
+      await db.collection('users').deleteOne({ id: p[1], role: 'student' }); await db.collection('fees').deleteMany({ studentId: p[1] }); return ok({ success: true });
+    }
+    if (p[0] === 'faculty' && p[1]) { if (!can('faculty.manage')) return forbidden(); await db.collection('users').deleteOne({ id: p[1], role: 'faculty' }); return ok({ success: true }); }
+    if (p[0] === 'batches' && p[1]) { if (!can('batches.manage') || !ctx.inScope(p[1])) return forbidden(); await db.collection('batches').deleteOne({ id: p[1] }); return ok({ success: true }); }
+    if (p[0] === 'fees' && p[1]) { if (!can('finance.collect')) return forbidden(); await db.collection('fees').deleteOne({ id: p[1] }); return ok({ success: true }); }
     if (p[0] === 'courses' && p[1]) {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
       await db.collection('courses').deleteOne({ id: p[1] });
       return ok({ success: true });
     }
-    if (p[0] === 'folders' && p[1]) { await db.collection('folders').deleteOne({ id: p[1] }); return ok({ success: true }); }
-    if (p[0] === 'assignments' && p[1]) { await db.collection('assignments').deleteOne({ id: p[1] }); await db.collection('submissions').deleteMany({ assignmentId: p[1] }); return ok({ success: true }); }
+    if (p[0] === 'folders' && p[1]) { if (!can('students.manage') && !can('admissions.view')) return forbidden(); await db.collection('folders').deleteOne({ id: p[1] }); return ok({ success: true }); }
+    if (p[0] === 'assignments' && p[1]) {
+      if (!can('assignments.manage')) return forbidden();
+      if (ctx.limitBatches) { const asg = await db.collection('assignments').findOne({ id: p[1] }); if (!asg || !ctx.inScope(asg.batchId)) return forbidden(); }
+      await db.collection('assignments').deleteOne({ id: p[1] }); await db.collection('submissions').deleteMany({ assignmentId: p[1] }); return ok({ success: true }); }
     if (p[0] === 'lms') {
+      if (!can('lms.manage')) return forbidden();
       if (p[1] === 'modules' && p[2]) { await db.collection('modules').deleteOne({ id: p[2] }); await db.collection('lessons').deleteMany({ moduleId: p[2] }); return ok({ success: true }); }
       if (p[1] === 'lessons' && p[2]) { await db.collection('lessons').deleteOne({ id: p[2] }); return ok({ success: true }); }
     }
