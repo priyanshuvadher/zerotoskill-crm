@@ -1739,6 +1739,7 @@ function ReceiptView({ receipt, onClose }) {
             <div><div className="text-slate-500 text-xs">For</div><div className="font-semibold">{receipt.installmentLabel}</div></div>
             <div><div className="text-slate-500 text-xs">Method</div><div className="font-semibold uppercase">{receipt.method}</div></div>
           </div>
+          {receipt.note && <div className="text-sm"><div className="text-slate-500 text-xs">Note</div><div className="font-medium whitespace-pre-wrap break-words">{receipt.note}</div></div>}
           <div className="p-4 rounded-xl bg-orange-50 border border-orange-200"><div className="text-xs text-slate-600">Amount Paid</div><div className="text-3xl font-black text-orange-600">{formatINR(receipt.amount)}</div></div>
           <div className="text-center text-xs text-slate-400 pt-4 border-t">This is a system-generated receipt. Thank you!</div>
         </div>
@@ -1781,11 +1782,12 @@ function Fees({ currentUser }) {
   const confirmCollect = async () => {
     if (!collectDlg) return;
     const { fee, idx } = collectDlg;
+    if (!collectForm.note.trim()) return toast.error('Note is required — add a remark about this payment');
     try {
-      const r = await api('/fees/pay-installment', { method: 'POST', body: JSON.stringify({ feeId: fee.id, installmentIndex: idx, method: collectForm.mode, note: collectForm.note, referenceNo: collectForm.referenceNo, bankName: collectForm.bankName }) });
+      const r = await api('/fees/pay-installment', { method: 'POST', body: JSON.stringify({ feeId: fee.id, installmentIndex: idx, method: collectForm.mode, note: collectForm.note.trim(), referenceNo: collectForm.referenceNo, bankName: collectForm.bankName }) });
       notify('Payment recorded', formatINR(fee.installments[idx].amount) + ' · ' + fee.studentName + ' · ' + collectForm.mode.toUpperCase());
       setDetail(r.fee); load();
-      setReceipt({ receiptNo: r.receiptNo, studentName: fee.studentName, course: fee.course, batchName: fee.batchName, paidAt: new Date().toISOString(), amount: fee.installments[idx].amount, installmentLabel: fee.installments[idx].label, method: collectForm.mode });
+      setReceipt({ receiptNo: r.receiptNo, studentName: fee.studentName, course: fee.course, batchName: fee.batchName, paidAt: new Date().toISOString(), amount: fee.installments[idx].amount, installmentLabel: fee.installments[idx].label, method: collectForm.mode, note: collectForm.note.trim() });
       setCollectDlg(null);
     } catch (e) { toast.error(e.message); }
   };
@@ -1797,12 +1799,13 @@ function Fees({ currentUser }) {
     if (addForm.useCustom && addForm.customInstallments?.length) body.customInstallments = addForm.customInstallments;
     else { body.totalAmount = addForm.totalAmount; body.installmentCount = addForm.installmentCount; }
     if (addForm.recordInitialPayment && Number(addForm.initialAmount) > 0) {
+      if (!addForm.initialNote.trim()) return toast.error('Note is required for the initial payment');
       body.initialPayment = {
         amount: Number(addForm.initialAmount),
         mode: addForm.initialMode,
         referenceNo: addForm.initialReferenceNo,
         bankName: addForm.initialBankName,
-        note: addForm.initialNote,
+        note: addForm.initialNote.trim(),
       };
     }
     try {
@@ -2036,7 +2039,7 @@ function Fees({ currentUser }) {
                     {addForm.initialMode === 'bank_transfer' && <Field label="Bank Name"><Input placeholder="e.g. Axis Bank" value={addForm.initialBankName} onChange={e => setAddForm(f => ({ ...f, initialBankName: e.target.value }))} /></Field>}
                   </div>
                 )}
-                <Field label="Note (optional)" full><Input placeholder="Any remark about this initial payment…" value={addForm.initialNote} onChange={e => setAddForm(f => ({ ...f, initialNote: e.target.value }))} /></Field>
+                <Field label="Note *" full><Input required placeholder="Required — e.g. who paid, cheque details, discount, reason…" value={addForm.initialNote} onChange={e => setAddForm(f => ({ ...f, initialNote: e.target.value }))} /></Field>
                 <div className="text-[11px] text-orange-700 bg-orange-100 border border-orange-200 rounded-lg p-2 flex gap-2"><CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" /> Installments will be marked paid one-by-one until this amount is used up. Excess will split the next installment into paid + balance.</div>
               </>
             )}
@@ -2078,9 +2081,9 @@ function Fees({ currentUser }) {
                 {(collectForm.mode === 'bank_transfer') && <Field label="Bank Name"><Input placeholder="e.g. Axis Bank, HDFC" value={collectForm.bankName} onChange={e => setCollectForm(f => ({ ...f, bankName: e.target.value }))} /></Field>}
               </>
             )}
-            <Field label="Note (optional)"><Textarea rows={2} placeholder="Any remark about this payment…" value={collectForm.note} onChange={e => setCollectForm(f => ({ ...f, note: e.target.value }))} /></Field>
+            <Field label="Note *"><Textarea rows={2} required placeholder="Required — e.g. who paid, cheque details, discount, reason…" value={collectForm.note} onChange={e => setCollectForm(f => ({ ...f, note: e.target.value }))} /></Field>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setCollectDlg(null)}>Cancel</Button><Button onClick={confirmCollect} className="bg-orange-500 hover:bg-orange-600 text-white"><CheckCircle2 className="w-4 h-4 mr-1" /> Confirm & Record</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setCollectDlg(null)}>Cancel</Button><Button onClick={confirmCollect} disabled={!collectForm.note.trim()} className="bg-orange-500 hover:bg-orange-600 text-white"><CheckCircle2 className="w-4 h-4 mr-1" /> Confirm & Record</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       </>}
@@ -2144,6 +2147,7 @@ function PaymentHistory({ currentUser }) {
     setForm({ amount: String(p.amount), method: p.method || 'cash', note: p.note || '', referenceNo: p.referenceNo || '', bankName: p.bankName || '', receiptNo: p.receiptNo || '', paidAt: p.paidAt?.slice(0, 10) || new Date().toISOString().slice(0, 10) });
   };
   const saveEdit = async () => {
+    if (!(form.note || '').trim()) return toast.error('Note is required');
     try {
       await api(`/payments/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, amount: Number(form.amount), paidAt: form.paidAt ? new Date(form.paidAt).toISOString() : editing.paidAt }) });
       notify('Payment updated', `${editing.studentName} · ${formatINR(Number(form.amount))}`);
@@ -2188,6 +2192,7 @@ function PaymentHistory({ currentUser }) {
       || (p.studentPhone || '').includes(search)
       || (p.receiptNo || '').toLowerCase().includes(q)
       || (p.referenceNo || '').toLowerCase().includes(q)
+      || (p.note || '').toLowerCase().includes(q)
       || String(p.amount).includes(search)
       || (p.installmentLabel || '').toLowerCase().includes(q);
   });
@@ -2389,6 +2394,7 @@ function PaymentHistory({ currentUser }) {
                        p.method === 'cash' ? <div className="text-slate-700 font-medium">Cash</div> : (
                         <><div className="font-medium text-slate-800">{p.bankName || (p.method === 'upi' ? 'UPI Payment' : '—')}</div>{p.referenceNo && <div className="text-xs text-slate-500">Ref: {p.referenceNo}</div>}</>
                       )}
+                      {!isPending && p.note && <div className="mt-1 text-xs text-slate-600 bg-amber-50 border border-amber-200 rounded-md px-2 py-1 max-w-[240px] whitespace-pre-wrap break-words" title={p.note}>📝 {p.note}</div>}
                     </td>
                     <td className="px-4 py-4"><div className="text-slate-700 font-medium">{p.createdByName || (isPending ? '—' : 'Admin')}</div></td>
                     <td className="px-4 py-4 text-right" onClick={e => e.stopPropagation()}>
@@ -2467,7 +2473,7 @@ function PaymentHistory({ currentUser }) {
               </>
             )}
             <Field label="Receipt No"><Input value={form.receiptNo || ''} onChange={e => setForm(f => ({ ...f, receiptNo: e.target.value }))} /></Field>
-            <Field label="Note"><Textarea rows={2} value={form.note || ''} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} /></Field>
+            <Field label="Note *"><Textarea rows={2} required placeholder="Required — remark about this payment" value={form.note || ''} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} /></Field>
           </div>
           <DialogFooter>
             {isSuper && <Button variant="outline" onClick={() => { setEditing(null); del(editing); }} className="text-red-600 border-red-200 mr-auto"><Trash2 className="w-4 h-4 mr-1" /> Delete</Button>}

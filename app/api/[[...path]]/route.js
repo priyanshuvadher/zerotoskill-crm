@@ -753,6 +753,7 @@ export async function POST(request, { params }) {
       let initialReceipts = [];
       if (initialPayment && Number(initialPayment.amount) > 0) {
         const { amount, mode = 'cash', note = '', referenceNo = '', bankName = '' } = initialPayment;
+        if (!String(note || '').trim()) return err('Note is required for the payment');
         let remaining = Number(amount);
         for (let i = 0; i < fee.installments.length && remaining > 0; i++) {
           const inst = fee.installments[i];
@@ -808,7 +809,9 @@ export async function POST(request, { params }) {
     if (route === 'fees/pay-installment') {
       if (!can('finance.collect')) return forbidden();
       const me = ctx.me;
-      const { feeId, installmentIndex, method = 'cash', note = '', referenceNo = '', bankName = '' } = await request.json();
+      const { feeId, installmentIndex, method = 'cash', note: rawNote = '', referenceNo = '', bankName = '' } = await request.json();
+      const note = String(rawNote || '').trim();
+      if (!note) return err('Note is required for the payment');
       const fee = await db.collection('fees').findOne({ id: feeId });
       if (!fee) return err('Fee not found', 404);
       if (!fee.installments?.[installmentIndex]) return err('Invalid installment');
@@ -1230,6 +1233,7 @@ export async function PATCH(request, { params }) {
       if (!can('finance.collect') || !can('finance.view')) return forbidden();
       const body = await request.json();
       const patch = {};
+      if (body.note !== undefined && !String(body.note || '').trim()) return err('Note is required for the payment');
       ['amount','method','note','referenceNo','bankName','receiptNo','paidAt'].forEach(k => { if (body[k] !== undefined) patch[k] = k === 'amount' ? Number(body[k]) : body[k]; });
       patch.updatedAt = new Date().toISOString();
       await db.collection('payments').updateOne({ id: p[1] }, { $set: patch });
