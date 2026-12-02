@@ -478,17 +478,64 @@ function MyFees() {
   const total = fees.reduce((a, f) => a + (f.totalAmount || 0), 0);
   const paid = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
   const pending = fees.reduce((a, f) => a + (f.pendingAmount || 0), 0);
+  const pct = total > 0 ? Math.round((paid / total) * 100) : 0;
+  const allInst = fees.flatMap(f => (f.installments || []).map((i, idx) => ({ ...i, idx, course: f.course })));
+  const nextInst = allInst.filter(i => !i.paid).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)))[0];
+  const daysTo = nextInst?.dueDate ? Math.ceil((new Date(nextInst.dueDate) - new Date(new Date().toDateString())) / 86400000) : null;
+  const statusLabel = total > 0 && pending <= 0 ? 'Fully paid' : paid > 0 ? 'Partially paid' : 'Not paid yet';
+  const R = 52, C = 2 * Math.PI * R;
   return (
-    <div className="space-y-4">
-      <div><h1 className="text-3xl font-bold">My Fees</h1><p className="text-slate-500">Your fee status and pending installments</p></div>
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Total Fee</div><div className="text-2xl font-black mt-1">{formatINR(total)}</div></CardContent></Card>
-        <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Paid</div><div className="text-2xl font-black mt-1 text-emerald-600">{formatINR(paid)}</div></CardContent></Card>
-        <Card className="rounded-2xl border-0 shadow-sm bg-gradient-to-br from-rose-50 to-white"><CardContent className="p-5"><div className="text-xs text-slate-500 uppercase font-semibold">Pending</div><div className="text-3xl font-black mt-1 text-rose-600">{formatINR(pending)}</div></CardContent></Card>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><div className="text-sm font-bold text-[#8B8C93]">{fees[0] ? `${fees[0].course}${fees[0].batchName ? ` · ${fees[0].batchName}` : ''}` : 'Your fee status'}</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">My Fees</h1></div>
+        <span className={`text-sm font-extrabold rounded-full px-4 py-2 ${pending <= 0 && total > 0 ? 'bg-[#E6F4EC] text-[#1F7A50]' : 'bg-[#FFF3C4] text-[#7A5A00]'}`}>Status: {statusLabel}</span>
       </div>
-      {fees.length === 0 && <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-8 text-center text-slate-500">No fee plan found yet.</CardContent></Card>}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+        <div className="lg:col-span-3 rounded-[28px] bg-white p-6 flex flex-wrap items-center gap-6">
+          <div className="relative w-[132px] h-[132px] flex-shrink-0">
+            <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90"><circle cx="60" cy="60" r={R} fill="none" stroke="#F2F1EE" strokeWidth="12" /><circle cx="60" cy="60" r={R} fill="none" stroke="#1F8A5B" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(pct / 100) * C} ${C}`} /></svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-extrabold tracking-tight">{pct}%</span><span className="text-xs font-bold text-[#8B8C93]">paid</span></div>
+          </div>
+          <div className="flex-1 min-w-[200px]">
+            <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#8B8C93]">PENDING</div>
+            <div className={`text-4xl font-extrabold tracking-[-0.03em] ${pending > 0 ? 'text-[#B42318]' : 'text-[#1F7A50]'}`}>{formatINR(pending)}</div>
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]">TOTAL FEE</div><div className="text-lg font-extrabold">{formatINR(total)}</div></div>
+              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]">PAID SO FAR</div><div className="text-lg font-extrabold text-[#1F7A50]">{formatINR(paid)}</div></div>
+            </div>
+          </div>
+        </div>
+        <div className="lg:col-span-2 rounded-[28px] bg-[#17181C] text-white p-6 flex flex-col gap-3 relative overflow-hidden">
+          <span className="pointer-events-none absolute w-56 h-56 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-16 -top-16" />
+          {nextInst ? <>
+            <div className="relative flex items-center justify-between"><span className="text-sm font-extrabold">Next installment</span>{daysTo !== null && <span className={`text-xs font-extrabold rounded-full px-3 py-1 ${daysTo < 0 ? 'bg-[#D64545]' : 'bg-white/10'}`}>{daysTo < 0 ? `${-daysTo} days overdue` : daysTo === 0 ? 'due today' : `in ${daysTo} days`}</span>}</div>
+            <div className="relative"><div className="text-4xl font-extrabold tracking-[-0.03em]">{formatINR(nextInst.amount)}</div><div className="text-sm text-[#A9AAB1] mt-1">{nextInst.label} · due {nextInst.dueDate}</div></div>
+            <div className="relative mt-auto text-xs text-[#A9AAB1] leading-relaxed">Pay at the Zero to Skill office (cash, UPI or card) and your counselor will update it here.</div>
+          </> : <>
+            <div className="relative text-sm font-extrabold">All clear</div>
+            <div className="relative text-2xl font-extrabold tracking-tight">{total > 0 ? 'Every installment is paid. 🎉' : 'No fee plan yet'}</div>
+            <div className="relative mt-auto text-xs text-[#A9AAB1]">Download your receipts below anytime.</div>
+          </>}
+        </div>
+      </div>
+      {allInst.length > 0 && (
+        <div className="rounded-[28px] bg-white p-6">
+          <div className="text-[17px] font-extrabold tracking-tight">Installment plan</div>
+          <div className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(allInst.length, 6)}, minmax(0, 1fr))` }}>
+            {allInst.slice(0, 6).map((i, k) => { const isNext = nextInst && i === nextInst; return (
+              <div key={k} className="min-w-0">
+                <div className="flex items-center gap-2"><span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold flex-shrink-0 ${i.paid ? 'bg-[#1F8A5B] text-white' : isNext ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#8B8C93]'}`}>{i.paid ? <CheckCircle2 className="w-4 h-4" /> : k + 1}</span>{k < Math.min(allInst.length, 6) - 1 && <span className={`h-1 flex-1 rounded-full ${i.paid ? 'bg-[#1F8A5B]' : 'bg-[#F2F1EE]'}`} />}</div>
+                <div className="mt-2 text-sm font-extrabold truncate">{i.label}</div>
+                <div className="text-xs font-bold">{formatINR(i.amount)}</div>
+                <div className="text-[11px] text-[#8B8C93]">{i.paid ? `Paid ${i.paidDate || ''}` : `Due ${i.dueDate}`}</div>
+              </div>
+            ); })}
+          </div>
+        </div>
+      )}
+      {fees.length === 0 && <Card className="rounded-3xl border-0 shadow-none"><CardContent className="p-8 text-center text-slate-500">No fee plan found yet.</CardContent></Card>}
       {fees.map(f => (
-        <Card key={f.id} className="rounded-2xl border-0 shadow-sm">
+        <Card key={f.id} className="rounded-3xl border-0 shadow-none">
           <CardHeader className="flex-row items-center justify-between space-y-0 gap-2 flex-wrap"><div><CardTitle className="text-base">{f.course}</CardTitle><CardDescription>{f.batchName || ''}</CardDescription></div><div className="flex items-center gap-2"><Badge className={`border-0 ${f.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : f.status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{f.status}</Badge>{(f.installments || []).some(i => i.paid) && <Button size="sm" onClick={() => downloadFullReceipt({ fee: f, payments })} className="bg-orange-500 hover:bg-orange-600 text-white"><Download className="w-4 h-4 mr-1" /> {f.status === 'paid' ? 'Full Receipt' : 'Fee Statement'}</Button>}</div></CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             <Table>
@@ -506,244 +553,180 @@ function MyFees() {
 
 function Dashboard({ user, goTo }) {
   const [stats, setStats] = useState(null);
-  const [timeRange, setTimeRange] = useState('week');
-  const [tick, setTick] = useState(0);
+  const [payments, setPayments] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [asgs, setAsgs] = useState([]);
   useEffect(() => { api('/dashboard/stats').then(setStats).catch(() => {}); }, []);
-  useEffect(() => { const t = setInterval(() => setTick(x => x + 1), 60000); return () => clearInterval(t); }, []);
-  if (!stats) return <div className="text-slate-500 flex items-center justify-center h-96"><div className="animate-pulse">Loading dashboard...</div></div>;
+  useEffect(() => {
+    if (!user || user.role === 'student') return;
+    if (can(user, 'finance.view') && can(user, 'finance.payments')) api('/payments').then(r => setPayments(r.payments || [])).catch(() => {});
+    if (can(user, 'batches.view') || can(user, 'finance.view')) api('/batches').then(r => setBatches(r.batches || [])).catch(() => {});
+    if (can(user, 'assignments.view') && !can(user, 'finance.view')) api('/assignments').then(r => setAsgs(r.assignments || [])).catch(() => {});
+  }, [user?.id]);
+  if (!stats) return <div className="text-slate-500 flex items-center justify-center h-96"><div className="animate-pulse font-bold">Loading dashboard…</div></div>;
   if (user.role === 'student') return <StudentHome user={user} stats={stats} goTo={goTo} />;
   const showFinance = !!stats.access?.finance;
   const showLeads = !!stats.access?.leads;
-
-  const maxH = Math.max(...(stats.weekly || []).map(w => w.hours), 1);
   const today = new Date();
-  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-  const firstDay = new Date(today.getFullYear(), today.getMonth(), 1).getDay();
-  const monthName = today.toLocaleString('default', { month: 'long', year: 'numeric' });
   const hour = today.getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const emoji = hour < 12 ? '☀️' : hour < 17 ? '🌤️' : '🌙';
+  const nameParts = String(user.name || '').split(' ');
+  const firstName = /^(prof|dr|mr|ms|mrs)\.?$/i.test(nameParts[0]) ? nameParts.slice(0, 2).join(' ') : nameParts[0];
+  const roleLine = { super_admin: 'Institute overview', academic_manager: 'Academics overview', counselor: 'Admissions & collections', sales_manager: 'Your pipeline', faculty: 'Your teaching day' }[user.role] || 'Overview';
 
-  const trendData = [3, 5, 4, 7, 6, 8, 9, 7, 10, 12];
-  const totalFeesTarget = (stats.totalRevenue || 0) + (stats.pendingRevenue || 0);
+  // Last 6 months of collections from real payments
+  const months = Array.from({ length: 6 }).map((_, i) => { const d = new Date(today.getFullYear(), today.getMonth() - 5 + i, 1); return { key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: d.toLocaleString('en-US', { month: 'short' }), amt: 0 }; });
+  for (const p of payments) { const k = String(p.paidAt || p.date || '').slice(0, 7); const m = months.find(x => x.key === k); if (m) m.amt += Number(p.amount) || 0; }
+  const maxMonth = Math.max(1, ...months.map(m => m.amt));
+  const shortINR = (n) => n >= 100000 ? `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : formatINR(n);
+  const collectedPct = (stats.totalRevenue + stats.pendingRevenue) > 0 ? Math.round((stats.totalRevenue / (stats.totalRevenue + stats.pendingRevenue)) * 100) : 0;
 
   const kpis = [
-    { label: 'Total Students', value: stats.totalStudents, change: '+12%', up: true, icon: GraduationCap, gradient: 'from-orange-400 to-red-500', spark: [1,3,2,4,3,5,7,8], color: '#f97316' },
-    { label: 'Active Leads', value: stats.totalLeads, change: '+18%', up: true, icon: UserPlus, gradient: 'from-amber-400 to-orange-500', spark: [2,4,3,6,5,7,8,10], color: '#f59e0b' },
-    { label: 'Revenue Collected', value: formatINR(stats.totalRevenue), change: '+24%', up: true, icon: TrendingUp, gradient: 'from-emerald-400 to-teal-500', spark: [1,2,4,3,6,8,7,11], color: '#10b981' },
-    { label: 'Pending Fees', value: formatINR(stats.pendingRevenue), change: '-8%', up: false, icon: Wallet, gradient: 'from-rose-400 to-pink-500', spark: [8,7,5,6,4,3,4,3], color: '#f43f5e' },
-  ].filter(k => (showFinance || !['Revenue Collected', 'Pending Fees'].includes(k.label)) && (showLeads || k.label !== 'Active Leads'));
-  if (!showFinance) kpis.push(
-    { label: 'Batches', value: stats.totalBatches || 0, change: 'Live', up: true, icon: BookOpen, gradient: 'from-blue-400 to-indigo-500', spark: [2,3,3,4,4,5,5,6], color: '#3b82f6' },
-    { label: 'Courses', value: stats.totalCourses || 0, change: 'Live', up: true, icon: Library, gradient: 'from-violet-400 to-purple-500', spark: [1,1,2,2,2,3,3,3], color: '#8b5cf6' },
-  );
-
-  const activities = [
-    stats.recentStudents?.[0] && { icon: GraduationCap, text: `${stats.recentStudents[0].name} enrolled in ${stats.recentStudents[0].course}`, time: 'Just now', color: 'bg-orange-500' },
-    stats.todaysFollowups > 0 && { icon: Zap, text: `${stats.todaysFollowups} follow-ups pending today`, time: 'Today', color: 'bg-amber-500' },
-    showFinance && stats.totalRevenue > 0 && { icon: IndianRupee, text: `${formatINR(stats.totalRevenue)} collected this cycle`, time: 'This week', color: 'bg-emerald-500' },
-    { icon: BookOpen, text: `${stats.totalBatches || 0} active batches running`, time: 'Live', color: 'bg-blue-500' },
-    stats.totalFaculty != null && { icon: Users, text: `${stats.totalFaculty || 0} mentors teaching`, time: 'Active', color: 'bg-violet-500' },
-  ].filter(Boolean);
+    { label: 'Total students', value: stats.totalStudents, sub: `${stats.totalBatches || 0} batches running`, go: 'students', show: true },
+    { label: 'Active leads', value: stats.totalLeads, sub: `${stats.todaysFollowups || 0} follow-ups today`, go: 'admissions', show: showLeads },
+    { label: 'Collected', value: formatINR(stats.totalRevenue), sub: `${collectedPct}% of total fees`, go: 'fees', show: showFinance, tone: 'text-[#1F7A50]' },
+    { label: 'Pending fees', value: formatINR(stats.pendingRevenue), sub: 'Across all batches', go: 'fees', show: showFinance, tone: 'text-[#B42318]' },
+    { label: user.role === 'faculty' ? 'My batches' : 'Batches', value: stats.totalBatches || 0, sub: user.role === 'faculty' ? 'Assigned to you' : `${stats.totalFaculty || 0} mentors teaching`, go: 'batches', show: !showFinance },
+    { label: 'Assignments', value: asgs.length, sub: `${asgs.reduce((a, x) => a + (x.submissionsCount || 0), 0)} submissions received`, go: 'assignments', show: !showFinance && asgs.length > 0 },
+    { label: 'Courses', value: stats.totalCourses || 0, sub: 'Live programs', go: 'courses', show: !showFinance && !showLeads },
+  ].filter(k => k.show).slice(0, 4);
+  const funnelMax = Math.max(1, ...STAGES.map(s => stats.pipelineCount?.[s.key] || 0));
+  const recentPays = payments.slice(0, 5);
+  const methodLabel = (m) => ({ cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank', card: 'Card', cheque: 'Cheque' }[m] || m || '—');
+  const avatarTones = ['bg-[#FFE7DB] text-[#B53C14]', 'bg-[#E6F4EC] text-[#1F7A50]', 'bg-[#E5DEFF] text-[#4B3BA8]', 'bg-[#FFF3C4] text-[#7A5A00]', 'bg-[#DCEBFF] text-[#1D4E89]'];
 
   return (
-    <div className="space-y-6">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-orange-900 p-6 md:p-8 text-white">
-        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-orange-500/30 blur-3xl animate-pulse" />
-        <div className="absolute -bottom-32 -left-16 w-96 h-96 rounded-full bg-red-500/20 blur-3xl" />
-        <div className="relative z-10 flex items-center justify-between flex-wrap gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-orange-300 text-sm font-medium mb-2"><span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span><span className="relative inline-flex rounded-full h-2 w-2 bg-orange-500"></span></span> LIVE · {today.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-            <h1 className="text-3xl md:text-4xl font-black">{greeting}, {user.name.split(' ')[0]} {emoji}</h1>
-            <p className="text-slate-300 mt-1">Here's your institute performance snapshot</p>
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            {showLeads && <Button onClick={() => goTo('admissions')} className="bg-white text-slate-900 hover:bg-orange-100 rounded-full font-semibold"><UserPlus className="w-4 h-4 mr-1" /> New Lead</Button>}
-            {can(user, 'students.manage') && <Button onClick={() => goTo('students')} className="bg-orange-500 hover:bg-orange-600 text-white rounded-full font-semibold"><Plus className="w-4 h-4 mr-1" /> Add Student</Button>}
-          </div>
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-sm font-bold text-[#8B8C93]">{today.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} · {roleLine}</div>
+          <h1 className="mt-1 text-3xl md:text-[40px] font-extrabold tracking-[-0.04em] leading-tight">{greeting}, <span className="text-[#EE5A28]">{firstName}</span></h1>
         </div>
+        <div className="flex gap-2 flex-wrap">
+          {showLeads && <Button variant="outline" onClick={() => goTo('admissions')} className="h-11 px-5"><UserPlus className="w-4 h-4" /> New lead</Button>}
+          {can(user, 'students.manage') && <Button onClick={() => goTo('students')} className="h-11 px-5 bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Plus className="w-4 h-4" /> Add student</Button>}
+        </div>
+      </header>
 
-        {stats.todaysFollowups > 0 && showLeads && (
-          <div className="relative z-10 mt-6 p-4 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-3"><div className="w-11 h-11 rounded-xl bg-orange-500 flex items-center justify-center"><Zap className="w-5 h-5" /></div><div><div className="text-xs opacity-80">Action Required</div><div className="font-bold text-lg">{stats.todaysFollowups} follow-ups pending today</div></div></div>
-            <Button onClick={() => goTo('admissions')} size="sm" className="bg-white text-orange-600 hover:bg-orange-50 rounded-full">Start Now →</Button>
-          </div>
-        )}
-      </div>
+      {showLeads && stats.todaysFollowups > 0 && (
+        <button onClick={() => goTo('admissions')} className="w-full text-left rounded-[24px] bg-[#17181C] text-white px-5 py-4 flex items-center gap-4 flex-wrap">
+          <span className="w-11 h-11 rounded-2xl bg-[#EE5A28] flex items-center justify-center flex-shrink-0"><Zap className="w-5 h-5" /></span>
+          <span className="flex-1 min-w-[200px]"><span className="block font-extrabold text-[17px]">{stats.todaysFollowups} follow-ups due today</span><span className="block text-sm text-[#A9AAB1]">Call them from the Admission CRM before the day ends</span></span>
+          <span className="text-sm font-extrabold text-[#FF9A73]">Open follow-ups →</span>
+        </button>
+      )}
 
-      {/* KPI Cards with SparkLines */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map(c => (
-          <Card key={c.label} className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1 overflow-hidden group">
-            <CardContent className="p-5 relative">
-              <div className={`absolute -right-4 -top-4 w-24 h-24 rounded-full bg-gradient-to-br ${c.gradient} opacity-10 group-hover:opacity-20 transition`} />
-              <div className="relative flex items-start justify-between">
-                <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${c.gradient} text-white flex items-center justify-center shadow-lg`}><c.icon className="w-5 h-5" /></div>
-                <Badge className={`${c.up ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'} border-0 font-bold`}><ArrowUpRight className={`w-3 h-3 mr-0.5 ${!c.up && 'rotate-90'}`} />{c.change}</Badge>
-              </div>
-              <div className="mt-3 text-2xl md:text-3xl font-black">{c.value}</div>
-              <div className="flex items-center justify-between mt-1"><div className="text-xs text-slate-500 font-medium">{c.label}</div><SparkLine data={c.spark} color={c.color} /></div>
-            </CardContent>
-          </Card>
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {kpis.map((k, i) => (
+          <button key={k.label} onClick={() => canOpen(user, k.go) && goTo(k.go)} className="text-left rounded-[24px] bg-white p-5 hover:-translate-y-0.5 transition">
+            <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-[#6E6F76]">{k.label}</span><ArrowUpRight className="w-4 h-4 text-[#A3A4AA]" /></div>
+            <div className={`mt-3 text-2xl md:text-[30px] font-extrabold tracking-[-0.03em] ${k.tone || ''}`}>{k.value}</div>
+            <div className="mt-1 text-xs font-semibold text-[#8B8C93]">{k.sub}</div>
+          </button>
         ))}
-      </div>
+      </section>
 
-      {/* Row: Weekly Activity + Revenue Donut + Calendar */}
-      <div className="grid lg:grid-cols-6 gap-6">
-        <Card className={`rounded-2xl border-0 shadow-sm ${showFinance ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <div><CardTitle className="flex items-center gap-2"><Flame className="w-5 h-5 text-orange-500" /> Activity Heatmap</CardTitle><CardDescription>Weekly engagement pattern</CardDescription></div>
-            <div className="flex bg-slate-100 rounded-full p-0.5">{['week','month'].map(t => <button key={t} onClick={() => setTimeRange(t)} className={`px-3 py-1 rounded-full text-xs font-medium capitalize ${timeRange === t ? 'bg-white text-slate-900 shadow' : 'text-slate-500'}`}>{t}</button>)}</div>
-          </CardHeader>
-          <CardContent>
-            <div className="flex justify-between gap-2 px-2 h-56">
-              {(stats.weekly || []).map((w, i) => { const h = Math.round((w.hours / maxH) * 100); const isHi = w.hours === maxH; return (
-                <div key={i} className="flex-1 flex flex-col items-center gap-2 h-full group cursor-pointer">
-                  <div className="relative w-full flex-1 flex flex-col justify-end">
-                    <div className={`absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] px-2 py-1 rounded whitespace-nowrap opacity-0 group-hover:opacity-100 transition ${isHi ? '!opacity-100' : ''}`}>{w.hours}h {isHi && '· Peak'}</div>
-                    <div className={`w-full rounded-t-xl transition-all duration-500 group-hover:opacity-80 ${isHi ? 'bg-gradient-to-t from-red-500 to-orange-400 shadow-lg shadow-orange-500/50' : 'bg-gradient-to-t from-slate-800 to-slate-700'}`} style={{ height: `${Math.max(h, 8)}%`, minHeight: '20px' }} />
-                  </div>
-                  <span className={`text-xs font-medium ${isHi ? 'text-orange-600' : 'text-slate-500'}`}>{w.day}</span>
-                </div>
-              );})}
+      <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+        {showFinance && (
+          <div className="lg:col-span-3 rounded-[28px] bg-white p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div><div className="text-[17px] font-extrabold tracking-tight">Fee collection</div><div className="text-sm text-[#8B8C93]">Collected per month, last 6 months</div></div>
+              <div className="flex gap-2 text-xs font-bold"><span className="rounded-full bg-[#E6F4EC] text-[#1F7A50] px-3 py-1.5">Collected {formatINR(stats.totalRevenue)}</span><span className="rounded-full bg-[#FDE8E8] text-[#B42318] px-3 py-1.5">Pending {formatINR(stats.pendingRevenue)}</span></div>
             </div>
-          </CardContent>
-        </Card>
-
-        {showFinance && <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 bg-gradient-to-br from-white to-orange-50">
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><IndianRupee className="w-4 h-4 text-orange-500" /> Revenue Ring</CardTitle><CardDescription>Collection vs pending</CardDescription></CardHeader>
-          <CardContent className="flex flex-col items-center">
-            <DonutChart collected={stats.totalRevenue} pending={stats.pendingRevenue} total={totalFeesTarget} />
-            <div className="grid grid-cols-2 gap-2 w-full mt-4 text-xs">
-              <div className="p-2 rounded-xl bg-white border"><div className="flex items-center gap-1 text-emerald-600 font-semibold"><span className="w-2 h-2 rounded-full bg-emerald-500" />Collected</div><div className="font-bold mt-0.5">{formatINR(stats.totalRevenue)}</div></div>
-              <div className="p-2 rounded-xl bg-white border"><div className="flex items-center gap-1 text-rose-600 font-semibold"><span className="w-2 h-2 rounded-full bg-rose-500" />Pending</div><div className="font-bold mt-0.5">{formatINR(stats.pendingRevenue)}</div></div>
-            </div>
-          </CardContent>
-        </Card>}
-
-        <Card className="rounded-2xl border-0 shadow-sm">
-          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-base">{monthName}</CardTitle><CalendarDays className="w-4 h-4 text-orange-500" /></CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-slate-400 mb-2 font-semibold">{['S','M','T','W','T','F','S'].map((d, i) => <div key={i}>{d}</div>)}</div>
-            <div className="grid grid-cols-7 gap-1 text-center text-xs">
-              {Array.from({length: firstDay}).map((_, i) => <div key={'e'+i} />)}
-              {Array.from({length: daysInMonth}).map((_, i) => { const d = i + 1; const isToday = d === today.getDate(); return <div key={d} className={`aspect-square flex items-center justify-center rounded-full transition ${isToday ? 'bg-gradient-to-br from-orange-500 to-red-500 text-white font-bold shadow-lg scale-110' : 'hover:bg-orange-50 text-slate-600'}`}>{d}</div>; })}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Row: Interactive Funnel + Activity Timeline */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        {showLeads && <Card className="rounded-2xl border-0 shadow-sm lg:col-span-2 overflow-hidden">
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <div><CardTitle className="flex items-center gap-2"><TrendingUp className="w-5 h-5 text-orange-500" /> Admission Funnel</CardTitle><CardDescription><span className="text-2xl font-black bg-gradient-to-r from-orange-500 to-red-500 bg-clip-text text-transparent">{stats.conversionRate}%</span> conversion rate this cycle</CardDescription></div>
-            <Button variant="ghost" size="sm" onClick={() => goTo('admissions')}>View All <ChevronRight className="w-3 h-3" /></Button>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {STAGES.map((s, i) => { const count = stats.pipelineCount[s.key] || 0; const pct = stats.totalLeads > 0 ? Math.round((count / stats.totalLeads) * 100) : 0; const width = 100 - (i * 8); return (
-              <button onClick={() => goTo('admissions')} key={s.key} className="w-full group text-left">
-                <div className="flex items-center gap-3">
-                  <div className={`w-3 h-3 rounded-full ${s.dot} shadow-lg`} />
-                  <div className="flex-1 relative">
-                    <div className="h-9 rounded-lg relative overflow-hidden" style={{ width: `${Math.max(width, 30)}%` }}>
-                      <div className={`absolute inset-0 ${s.dot} opacity-20`} />
-                      <div className={`absolute inset-y-0 left-0 ${s.dot} transition-all duration-700 group-hover:opacity-100`} style={{ width: `${Math.max(pct, 5)}%` }} />
-                      <div className="relative flex items-center justify-between px-3 h-full text-xs">
-                        <span className="font-bold text-slate-900">{s.label}</span>
-                        <span className="font-black text-slate-900">{count}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-xs text-slate-500 font-medium w-12 text-right">{pct}%</div>
-                </div>
-              </button>
-            );})}
-          </CardContent>
-        </Card>}
-
-        <Card className={`rounded-2xl border-0 shadow-sm ${showLeads ? '' : 'lg:col-span-3'}`}>
-          <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle className="text-base flex items-center gap-2"><Bell className="w-4 h-4 text-orange-500" /> Live Activity</CardTitle><Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1 animate-pulse" /> Live</Badge></CardHeader>
-          <CardContent className="space-y-3">
-            {activities.map((a, i) => (
-              <div key={i} className="flex gap-3 group">
-                <div className="relative">
-                  <div className={`w-8 h-8 rounded-full ${a.color} text-white flex items-center justify-center shadow-md`}><a.icon className="w-3.5 h-3.5" /></div>
-                  {i < activities.length - 1 && <div className="absolute top-8 left-1/2 -translate-x-1/2 w-0.5 h-6 bg-slate-200" />}
-                </div>
-                <div className="flex-1 pb-4"><div className="text-sm font-medium">{a.text}</div><div className="text-[11px] text-slate-500 mt-0.5">{a.time}</div></div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Row: Quick Actions + Recent Students + Course Performance */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        <Card className="rounded-2xl border-0 shadow-sm bg-gradient-to-br from-slate-900 to-slate-800 text-white overflow-hidden relative">
-          <div className="absolute -bottom-16 -right-16 w-48 h-48 rounded-full bg-orange-500/20 blur-3xl" />
-          <CardHeader><CardTitle className="text-base text-white flex items-center gap-2"><Zap className="w-4 h-4 text-orange-400" /> Quick Actions</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-2 gap-2 relative z-10">
-            {[
-              { label: 'New Lead', icon: UserPlus, go: 'admissions' },
-              { label: 'New Student', icon: GraduationCap, go: 'students' },
-              { label: 'Collect Fees', icon: IndianRupee, go: 'fees' },
-              { label: 'New Batch', icon: BookOpen, go: 'batches' },
-              { label: 'Add Course', icon: Library, go: 'courses' },
-              { label: 'LMS', icon: PlayCircle, go: 'lms' },
-            ].filter(a => canOpen(user, a.go) && ({
-              'New Lead': true,
-              'New Student': can(user, 'students.manage'),
-              'Collect Fees': can(user, 'finance.collect'),
-              'New Batch': can(user, 'batches.manage'),
-              'Add Course': user.role === 'super_admin',
-              'LMS': true,
-            })[a.label]).map(a => (
-              <button key={a.label} onClick={() => goTo(a.go)} className="p-3 rounded-xl bg-white/10 hover:bg-orange-500 border border-white/10 hover:border-orange-500 transition text-left group">
-                <a.icon className="w-4 h-4 mb-2 text-orange-400 group-hover:text-white" />
-                <div className="text-xs font-semibold">{a.label}</div>
-              </button>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl border-0 shadow-sm">
-          <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle className="text-base flex items-center gap-2"><GraduationCap className="w-4 h-4 text-orange-500" /> Recent Students</CardTitle><Button variant="ghost" size="sm" onClick={() => goTo('students')} className="text-xs">All →</Button></CardHeader>
-          <CardContent className="space-y-3">
-            {stats.recentStudents?.length ? stats.recentStudents.map((s, i) => (
-              <div key={s.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-orange-50 transition cursor-pointer" onClick={() => goTo('students')}>
-                <div className="relative">
-                  <Avatar className="w-10 h-10"><AvatarFallback className="bg-gradient-to-br from-orange-400 to-red-500 text-white text-xs font-bold">{initials(s.name)}</AvatarFallback></Avatar>
-                  {i === 0 && <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center"><span className="text-[8px] text-white font-bold">✓</span></div>}
-                </div>
-                <div className="flex-1 min-w-0"><div className="font-semibold text-sm truncate">{s.name}</div><div className="text-xs text-slate-500 truncate">{s.course}</div></div>
-                {s.batch && <Badge variant="secondary" className="text-[10px]">{s.batch}</Badge>}
-              </div>
-            )) : <div className="text-center py-8"><GraduationCap className="w-10 h-10 mx-auto text-slate-300 mb-2" /><div className="text-sm text-slate-400">No students yet</div>{can(user, 'students.manage') && <Button size="sm" onClick={() => goTo('students')} className="mt-3 bg-orange-500 hover:bg-orange-600 text-white">Add First Student</Button>}</div>}
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-2xl border-0 shadow-sm">
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Trophy className="w-4 h-4 text-amber-500" /> Institute Score</CardTitle><CardDescription>Overall performance</CardDescription></CardHeader>
-          <CardContent>
-            <div className="text-center py-2">
-              <div className="text-5xl font-black bg-gradient-to-r from-orange-500 via-red-500 to-pink-500 bg-clip-text text-transparent">{Math.min(95, 40 + stats.totalStudents * 2 + stats.conversionRate)}</div>
-              <div className="text-xs text-slate-500 uppercase tracking-widest mt-1">Growth Index</div>
-            </div>
-            <div className="space-y-2 mt-2">
-              {[
-                { label: 'Students Growth', val: Math.min(100, stats.totalStudents * 8), color: 'bg-orange-500' },
-                showFinance && { label: 'Revenue Health', val: totalFeesTarget > 0 ? Math.round((stats.totalRevenue / totalFeesTarget) * 100) : 0, color: 'bg-emerald-500' },
-                showLeads && { label: 'Lead Conversion', val: stats.conversionRate, color: 'bg-blue-500' },
-                { label: 'Engagement', val: 78, color: 'bg-violet-500' },
-              ].filter(Boolean).map(m => (
-                <div key={m.label}><div className="flex justify-between text-[11px] mb-1"><span className="text-slate-600 font-medium">{m.label}</span><span className="font-bold">{m.val}%</span></div><div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className={`h-full ${m.color} rounded-full transition-all duration-1000`} style={{ width: `${m.val}%` }} /></div></div>
+            <div className="mt-6 flex items-end gap-3 h-52">
+              {months.map((m, i) => (
+                <button key={m.key} onClick={() => canOpen(user, 'payments') && goTo('payments')} className="flex-1 h-full flex flex-col items-center justify-end gap-2 group">
+                  <span className="text-[11px] font-extrabold text-[#55565C]">{m.amt ? shortINR(m.amt) : '—'}</span>
+                  <span className={`w-full max-w-[56px] rounded-[14px] transition ${!m.amt ? 'bg-[#F2F1EE]' : i === months.length - 1 ? 'bg-[#EE5A28]' : 'bg-[#17181C] group-hover:bg-[#3D3E44]'}`} style={{ height: `${Math.max(6, (m.amt / maxMonth) * 100)}%` }} />
+                  <span className={`text-xs font-bold ${i === months.length - 1 ? 'text-[#EE5A28]' : 'text-[#8B8C93]'}`}>{m.label}</span>
+                </button>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        )}
+        {showLeads && (
+          <div className={`${showFinance ? 'lg:col-span-2' : 'lg:col-span-5'} rounded-[28px] bg-white p-6 flex flex-col`}>
+            <div className="flex items-center justify-between"><div className="text-[17px] font-extrabold tracking-tight">Admissions funnel</div><button onClick={() => goTo('admissions')} className="text-xs font-extrabold text-[#EE5A28]">Open CRM →</button></div>
+            <div className="mt-4 space-y-2.5 flex-1">
+              {STAGES.map(s => { const n = stats.pipelineCount?.[s.key] || 0; return (
+                <button key={s.key} onClick={() => goTo('admissions')} className="w-full flex items-center gap-3 text-left">
+                  <span className="w-24 text-xs font-bold text-[#55565C] truncate">{s.label}</span>
+                  <span className="flex-1 h-8 rounded-[10px] bg-[#F2F1EE] overflow-hidden flex items-center">{n > 0 ? <span className="h-full rounded-[10px] bg-[#17181C] flex items-center justify-end px-2.5 text-[11px] font-extrabold text-white" style={{ width: `${Math.max(12, (n / funnelMax) * 100)}%` }}>{n}</span> : <span className="px-3 text-[11px] font-bold text-[#A3A4AA]">0</span>}</span>
+                </button>
+              ); })}
+            </div>
+            <div className="mt-4 pt-4 border-t border-[#F2F1EE] text-sm text-[#6E6F76]">Inquiry → Onboarded conversion: <b className="text-[#17181C]">{stats.conversionRate || 0}%</b></div>
+          </div>
+        )}
+      </section>
+
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {showFinance && can(user, 'finance.payments') && (
+          <div className="rounded-[28px] bg-white p-6">
+            <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Recent payments</div><button onClick={() => goTo('payments')} className="text-xs font-extrabold text-[#EE5A28]">All →</button></div>
+            {recentPays.length === 0 ? <div className="text-sm text-[#8B8C93] py-6 text-center">No payments yet</div> : (
+              <div className="divide-y divide-[#F2F1EE]">
+                {recentPays.map((p, i) => (
+                  <div key={p.id} className="flex items-center gap-3 py-2.5">
+                    <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold flex-shrink-0 ${avatarTones[i % avatarTones.length]}`}>{initials(p.studentName)}</span>
+                    <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{p.studentName}</span><span className="block text-xs text-[#8B8C93] truncate">{methodLabel(p.method)} · {String(p.paidAt || '').slice(0, 10)}</span></span>
+                    <span className="text-sm font-extrabold text-[#1F7A50]">{formatINR(p.amount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {batches.length > 0 && (
+          <div className="rounded-[28px] bg-white p-6">
+            <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Batches</div>{canOpen(user, 'batches') && <button onClick={() => goTo('batches')} className="text-xs font-extrabold text-[#EE5A28]">All →</button>}</div>
+            <div className="space-y-4">
+              {batches.slice(0, 4).map(b => { const cap = Number(b.capacity) || 0; const pct = cap ? Math.min(100, Math.round(((b.studentsCount || 0) / cap) * 100)) : 0; return (
+                <div key={b.id}>
+                  <div className="flex items-center justify-between gap-3"><span className="text-sm font-bold truncate">{b.name}</span><span className="text-xs font-extrabold text-[#6E6F76] flex-shrink-0">{b.studentsCount || 0}{cap ? `/${cap}` : ''} seats</span></div>
+                  <div className="mt-1.5 h-2 rounded-full bg-[#F2F1EE] overflow-hidden"><div className="h-full rounded-full bg-[#EE5A28]" style={{ width: `${cap ? pct : 100}%`, opacity: cap ? 1 : 0.25 }} /></div>
+                  <div className="mt-1 text-[11px] font-semibold text-[#8B8C93] truncate">{b.facultyName || 'No mentor'}{b.timing ? ` · ${b.timing}` : ''}</div>
+                </div>
+              ); })}
+            </div>
+          </div>
+        )}
+        {asgs.length > 0 && (
+          <div className="rounded-[28px] bg-white p-6">
+            <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Assignments</div><button onClick={() => goTo('assignments')} className="text-xs font-extrabold text-[#EE5A28]">Open →</button></div>
+            <div className="divide-y divide-[#F2F1EE]">
+              {asgs.slice(0, 5).map(a => (
+                <button key={a.id} onClick={() => goTo('assignments')} className="w-full flex items-center gap-3 py-2.5 text-left">
+                  <span className="w-9 h-9 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center flex-shrink-0"><ClipboardList className="w-4 h-4" /></span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{a.title}</span><span className="block text-xs text-[#8B8C93] truncate">{a.batchName || '—'}{a.dueDate ? ` · due ${a.dueDate}` : ''}</span></span>
+                  <span className="text-xs font-extrabold rounded-full bg-[#F2F1EE] px-2.5 py-1 flex-shrink-0">{a.submissionsCount || 0} in</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="rounded-[28px] bg-white p-6">
+          <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Recent admissions</div>{canOpen(user, 'students') && <button onClick={() => goTo('students')} className="text-xs font-extrabold text-[#EE5A28]">All →</button>}</div>
+          {(stats.recentStudents || []).length === 0 ? <div className="text-sm text-[#8B8C93] py-6 text-center">No students yet</div> : (
+            <div className="divide-y divide-[#F2F1EE]">
+              {stats.recentStudents.map((s, i) => (
+                <div key={s.id} className="flex items-center gap-3 py-2.5">
+                  <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold flex-shrink-0 ${avatarTones[(i + 2) % avatarTones.length]}`}>{initials(s.name)}</span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{s.name}</span><span className="block text-xs text-[#8B8C93] truncate">{s.batch || s.course}</span></span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            {[
+              { k: 'admissions', l: 'New lead', i: UserPlus }, { k: 'students', l: 'New student', i: GraduationCap },
+              { k: 'fees', l: 'Collect fees', i: IndianRupee }, { k: 'lms', l: 'LMS', i: PlayCircle },
+            ].filter(a => canOpen(user, a.k)).map(a => (
+              <button key={a.k} onClick={() => goTo(a.k)} className="flex items-center gap-2 rounded-2xl bg-[#F2F1EE] hover:bg-[#FFE7DB] px-3 py-2.5 text-xs font-extrabold transition"><a.i className="w-4 h-4" />{a.l}</button>
+            ))}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -856,8 +839,8 @@ function StudentDetailDialog({ student, open, setOpen, onEdit, onDelete, current
       <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-4">
-            <Avatar className="w-16 h-16"><AvatarFallback className="bg-orange-500 text-white text-lg font-bold">{initials(student.name)}</AvatarFallback></Avatar>
-            <div className="flex-1"><DialogTitle className="text-2xl">{student.name}</DialogTitle><DialogDescription className="flex items-center gap-2 mt-1"><Badge className="bg-orange-100 text-orange-800 border-0">{student.course}</Badge>{student.batchName && <Badge variant="secondary">{student.batchName}</Badge>}</DialogDescription></div>
+            <Avatar className="w-16 h-16"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-lg font-bold">{initials(student.name)}</AvatarFallback></Avatar>
+            <div className="flex-1"><DialogTitle className="text-2xl">{student.name}</DialogTitle><DialogDescription asChild><div className="flex items-center gap-2 mt-1"><Badge className="bg-orange-100 text-orange-800 border-0">{student.course}</Badge>{student.batchName && <Badge variant="secondary">{student.batchName}</Badge>}</div></DialogDescription></div>
             <Button onClick={sendWA} size="sm" className="bg-emerald-500 hover:bg-emerald-600 text-white"><MessageCircle className="w-4 h-4 mr-1" /> WhatsApp</Button>
           </div>
         </DialogHeader>
@@ -935,10 +918,10 @@ function Students({ currentUser }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          {showList ? (<><Button variant="ghost" size="sm" onClick={() => { setOpenBatchId(null); setOpenFolderId(null); }} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl font-bold flex items-center gap-2"><FolderOpen className="w-7 h-7 text-orange-500" /> {openFolder?.name || openBatch?.name || 'Unassigned'}</h1><p className="text-slate-500">{listData.length} students</p></>) : (<><h1 className="text-3xl font-bold">Students</h1><p className="text-slate-500">{students.length} total · {batches.length} batches · {folders.length} folders</p></>)}
+          {showList ? (<><Button variant="ghost" size="sm" onClick={() => { setOpenBatchId(null); setOpenFolderId(null); }} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><FolderOpen className="w-7 h-7 text-orange-500" /> {openFolder?.name || openBatch?.name || 'Unassigned'}</h1><p className="text-slate-500">{listData.length} students</p></>) : (<><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Students</h1><p className="text-slate-500">{students.length} total · {batches.length} batches · {folders.length} folders</p></>)}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search..." className="pl-9 w-56 rounded-full bg-white" value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search..." className="pl-9 w-56 rounded-full bg-white border-0 h-11" value={search} onChange={e => setSearch(e.target.value)} /></div>
           {!showList && canManage && <Button variant="outline" onClick={() => setFolderOpen(true)} className="rounded-full"><FolderPlus className="w-4 h-4 mr-1" /> New Folder</Button>}
           {canManage && <Button onClick={() => { setEditStudent(null); setAddOpen(true); }} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Student</Button>}
         </div>
@@ -952,7 +935,7 @@ function Students({ currentUser }) {
               <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {folders.map(f => { const count = students.filter(s => s.folderId === f.id).length; return (
                   <button key={f.id} onClick={() => setOpenFolderId(f.id)} className="text-left group">
-                    <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className={`h-24 bg-gradient-to-br from-${f.color}-400 to-${f.color}-600 relative`}><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /></div><CardContent className="p-4"><div className="font-bold text-lg">{f.name}</div><div className="mt-3 text-sm"><span className="font-bold">{count}</span> <span className="text-slate-500">students</span></div></CardContent></Card>
+                    <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className={`h-24 bg-gradient-to-br from-${f.color}-400 to-${f.color}-600 relative`}><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /></div><CardContent className="p-4"><div className="font-bold text-lg">{f.name}</div><div className="mt-3 text-sm"><span className="font-bold">{count}</span> <span className="text-slate-500">students</span></div></CardContent></Card>
                   </button>
                 );})}
               </div>
@@ -963,7 +946,7 @@ function Students({ currentUser }) {
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {batches.map(b => { const count = students.filter(s => s.batchId === b.id).length; return (
                 <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group">
-                  <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-orange-600 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="text-xs text-slate-500 mt-0.5">Mentor: {b.facultyName || '—'}</div><div className="flex items-center justify-between mt-3"><div className="flex items-center gap-1 text-sm"><GraduationCap className="w-4 h-4 text-orange-500" /><span className="font-bold">{count}</span><span className="text-slate-500">students</span></div><ChevronRight className="w-4 h-4 text-slate-400" /></div></CardContent></Card>
+                  <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-orange-600 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="text-xs text-slate-500 mt-0.5">Mentor: {b.facultyName || '—'}</div><div className="flex items-center justify-between mt-3"><div className="flex items-center gap-1 text-sm"><GraduationCap className="w-4 h-4 text-orange-500" /><span className="font-bold">{count}</span><span className="text-slate-500">students</span></div><ChevronRight className="w-4 h-4 text-slate-400" /></div></CardContent></Card>
                 </button>
               );})}
               {unassigned.length > 0 && (<button onClick={() => setOpenBatchId('__unassigned__')} className="text-left group"><Card className="rounded-2xl border-2 border-dashed hover:shadow-md transition overflow-hidden"><div className="h-24 bg-slate-100 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-slate-300" /></div><CardContent className="p-4"><div className="font-bold text-lg">Unassigned</div><div className="text-xs text-slate-500 mt-0.5">No batch</div><div className="mt-3 text-sm"><span className="font-bold">{unassigned.length}</span> <span className="text-slate-500">students</span></div></CardContent></Card></button>)}
@@ -973,13 +956,13 @@ function Students({ currentUser }) {
       )}
 
       {showList && (
-        <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-0 overflow-x-auto">
+        <Card className="rounded-3xl border-0 shadow-none"><CardContent className="p-0 overflow-x-auto">
           <Table>
             <TableHeader className="bg-slate-50"><TableRow><TableHead>Student</TableHead><TableHead>Course</TableHead><TableHead>Batch</TableHead><TableHead>City</TableHead><TableHead>Contact</TableHead><TableHead>Source</TableHead><TableHead></TableHead></TableRow></TableHeader>
             <TableBody>
               {listData.map(s => (
                 <TableRow key={s.id} className="cursor-pointer" onClick={() => setDetailStudent(s)}>
-                  <TableCell><div className="flex items-center gap-3"><Avatar className="w-9 h-9"><AvatarFallback className="bg-orange-500 text-white text-xs font-bold">{initials(s.name)}</AvatarFallback></Avatar><div><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.email}</div></div></div></TableCell>
+                  <TableCell><div className="flex items-center gap-3"><Avatar className="w-9 h-9"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(s.name)}</AvatarFallback></Avatar><div><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.email}</div></div></div></TableCell>
                   <TableCell><Badge variant="secondary" className="text-[10px]">{s.course || '—'}</Badge></TableCell>
                   <TableCell className="text-sm">{s.batchName || '—'}</TableCell>
                   <TableCell className="text-sm">{s.city || '—'}</TableCell>
@@ -1098,25 +1081,25 @@ function Admissions({ currentUser }) {
           {activeMonth === '__ALL__' ? (
             <>
               <Button variant="ghost" size="sm" onClick={() => setActiveMonth('all')} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back to Monthly Folders</Button>
-              <h1 className="text-3xl font-bold flex items-center gap-2"><List className="w-7 h-7 text-orange-500" /> All Leads</h1>
+              <h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><List className="w-7 h-7 text-orange-500" /> All Leads</h1>
               <p className="text-slate-500 text-sm">{filtered.length} of {leads.length} leads · across all months</p>
             </>
           ) : activeMonth !== 'all' ? (
             <>
               <Button variant="ghost" size="sm" onClick={() => setActiveMonth('all')} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back to Monthly Folders</Button>
-              <h1 className="text-3xl font-bold flex items-center gap-2"><FolderOpen className="w-7 h-7 text-orange-500" /> {formatMonth(activeMonth)} · Leads</h1>
+              <h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><FolderOpen className="w-7 h-7 text-orange-500" /> {formatMonth(activeMonth)} · Leads</h1>
               <p className="text-slate-500 text-sm">{filtered.length} leads in this month</p>
             </>
           ) : (
-            <><h1 className="text-3xl font-bold">Admission CRM</h1><p className="text-slate-500">{filtered.length} of {leads.length} leads · organised by month</p></>
+            <><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Admission CRM</h1><p className="text-slate-500">{filtered.length} of {leads.length} leads · organised by month</p></>
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex bg-white border rounded-full p-0.5">{[{k:'kanban',I:Kanban,L:'Kanban'},{k:'list',I:List,L:'List'},{k:'excel',I:Sheet,L:'Excel'},{k:'followups',I:Bell,L:'Follow-ups'}].map(v => (<button key={v.k} onClick={() => setView(v.k)} className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium ${view === v.k ? 'bg-orange-500 text-white' : 'text-slate-600 hover:bg-slate-100'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
-          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search..." className="pl-9 w-56 rounded-full bg-white" value={search} onChange={e => setSearch(e.target.value)} /></div>
-          <Select value={stageFilter} onValueChange={setStageFilter}><SelectTrigger className="w-36 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Stages</SelectItem>{STAGES.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}</SelectContent></Select>
+          <div className="flex bg-white rounded-full p-1">{[{k:'kanban',I:Kanban,L:'Kanban'},{k:'list',I:List,L:'List'},{k:'excel',I:Sheet,L:'Excel'},{k:'followups',I:Bell,L:'Follow-ups'}].map(v => (<button key={v.k} onClick={() => setView(v.k)} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold ${view === v.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
+          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search..." className="pl-9 w-56 rounded-full bg-white border-0 h-11" value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <Select value={stageFilter} onValueChange={setStageFilter}><SelectTrigger className="w-36 rounded-full bg-white border-0 h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Stages</SelectItem>{STAGES.map(s => <SelectItem key={s.key} value={s.key}>{s.label}</SelectItem>)}</SelectContent></Select>
           {!isSalesManager && managers.length > 0 && (
-            <Select value={managerFilter} onValueChange={setManagerFilter}><SelectTrigger className="w-44 rounded-full bg-white"><SelectValue placeholder="All Sales Managers" /></SelectTrigger><SelectContent>
+            <Select value={managerFilter} onValueChange={setManagerFilter}><SelectTrigger className="w-44 rounded-full bg-white border-0 h-11"><SelectValue placeholder="All Sales Managers" /></SelectTrigger><SelectContent>
               <SelectItem value="all">All Sales Managers</SelectItem>
               <SelectItem value="unassigned">— Unassigned —</SelectItem>
               {managers.map(m => <SelectItem key={m.id} value={m.id}>{m.name} ({m.leadsCount || 0})</SelectItem>)}
@@ -1128,7 +1111,7 @@ function Admissions({ currentUser }) {
 
       {/* Date Quick Filters + Sales Manager Workspace Badge */}
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="inline-flex bg-slate-100 p-1 rounded-full">
+        <div className="inline-flex bg-white p-1 rounded-full">
           {[
             { k: 'all', label: 'All Dates' },
             { k: 'today', label: 'Today' },
@@ -1136,7 +1119,7 @@ function Admissions({ currentUser }) {
             { k: 'this_week', label: 'This Week' },
             { k: 'this_month', label: 'This Month' },
           ].map(t => (
-            <button key={t.k} onClick={() => setDateQuickFilter(t.k)} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${dateQuickFilter === t.k ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}>{t.label}</button>
+            <button key={t.k} onClick={() => setDateQuickFilter(t.k)} className={`px-4 py-2 rounded-full text-xs font-bold transition ${dateQuickFilter === t.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}>{t.label}</button>
           ))}
         </div>
         {isSalesManager && (
@@ -1151,10 +1134,10 @@ function Admissions({ currentUser }) {
             const active = managerFilter === m.id;
             return (
               <button key={m.id} onClick={() => setManagerFilter(active ? 'all' : m.id)} className="text-left">
-                <Card className={`rounded-2xl border-0 shadow-sm hover:shadow-lg transition ${active ? 'ring-2 ring-orange-500' : ''}`}>
+                <Card className={`rounded-3xl border-0 shadow-none hover:shadow-lg transition ${active ? 'ring-2 ring-orange-500' : ''}`}>
                   <CardContent className="p-4">
                     <div className="flex items-center gap-3">
-                      <Avatar className="w-10 h-10"><AvatarFallback className="bg-gradient-to-br from-amber-500 to-orange-600 text-white font-bold">{initials(m.name)}</AvatarFallback></Avatar>
+                      <Avatar className="w-10 h-10"><AvatarFallback className="bg-[#FFF3C4] text-[#7A5A00] font-bold">{initials(m.name)}</AvatarFallback></Avatar>
                       <div className="flex-1 min-w-0"><div className="font-bold text-slate-900 truncate">{m.name}</div><div className="text-[10px] uppercase text-slate-400 font-bold">Sales Manager</div></div>
                     </div>
                     <div className="grid grid-cols-3 gap-2 mt-3">
@@ -1180,7 +1163,7 @@ function Admissions({ currentUser }) {
           <div className="grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {/* All Leads tile */}
             <button onClick={() => setActiveMonth('__ALL__')} className="text-left group">
-              <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden bg-gradient-to-br from-slate-900 to-slate-700 text-white">
+              <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden bg-gradient-to-br from-slate-900 to-slate-700 text-white">
                 <div className="h-24 relative">
                   <List className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                   <div className="absolute top-4 left-4 text-white/80 text-xs font-semibold uppercase tracking-wider">All Leads · Everything</div>
@@ -1197,7 +1180,7 @@ function Admissions({ currentUser }) {
 
             {months.map(m => (
               <button key={m.key} onClick={() => setActiveMonth(m.key)} className="text-left group">
-                <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden">
+                <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden">
                   <div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative">
                     <Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                     <div className="absolute top-4 left-4 text-white/90 text-xs font-semibold uppercase tracking-wider">{m.key}</div>
@@ -1222,13 +1205,13 @@ function Admissions({ currentUser }) {
       )}
 
       {activeMonth !== 'all' && false && followups.length > 0 && (
-        <Card className="rounded-2xl border-0 shadow-sm bg-gradient-to-r from-orange-50 to-amber-50">
+        <Card className="rounded-3xl border-0 shadow-none bg-gradient-to-r from-orange-50 to-amber-50">
           <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-base"><Zap className="w-5 h-5 text-orange-500" /> Today's Follow-ups · {followups.length} pending</CardTitle><CardDescription>Reach out to these leads now — scheduled for today or earlier</CardDescription></CardHeader>
           <CardContent className="p-0">
             <div className="max-h-56 overflow-y-auto px-6 pb-4 space-y-2">
               {followups.map(l => (
                 <div key={l.id} className="flex items-center gap-3 p-3 rounded-xl bg-white border">
-                  <Avatar className="w-9 h-9"><AvatarFallback className="bg-orange-500 text-white text-xs font-bold">{initials(l.name)}</AvatarFallback></Avatar>
+                  <Avatar className="w-9 h-9"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(l.name)}</AvatarFallback></Avatar>
                   <div className="flex-1 min-w-0"><div className="font-semibold text-sm">{l.name} <Badge className="ml-1 bg-amber-100 text-amber-800 border-0 text-[10px]">{l.status}</Badge></div><div className="text-xs text-slate-500 truncate">{l.course} · Due: {l.followupDate}</div></div>
                   <Button size="sm" onClick={() => openWhatsApp(l.phone, `Hi ${l.name}, this is Zero to Skill Institute. Is this a good time to talk about the ${l.course} program?`)} className="bg-emerald-500 hover:bg-emerald-600 text-white h-8"><MessageCircle className="w-3.5 h-3.5 mr-1" /> WhatsApp</Button>
                   <a href={`tel:${l.phone}`} className="text-blue-600 hover:bg-blue-50 rounded-full p-2"><Phone className="w-4 h-4" /></a>
@@ -1243,14 +1226,14 @@ function Admissions({ currentUser }) {
       {view === 'kanban' && activeMonth !== 'all' && (
         <div className="overflow-x-auto pb-4"><div className="flex gap-4 min-w-max">
           {ALL_STAGES.map(stage => { const stageLeads = filtered.filter(l => l.status === stage.key); const isCustom = customStages.some(s => s.key === stage.key); return (
-            <div key={stage.key} onDragOver={e => e.preventDefault()} onDrop={() => { if (dragId) { moveLead(dragId, stage.key); setDragId(null); } }} className="w-80 flex-shrink-0">
-              <div className="flex items-center justify-between px-3 py-2 rounded-t-xl bg-white">
-                <div className="flex items-center gap-2"><div className={`w-2 h-2 rounded-full ${stage.dot}`} /><span className="font-semibold text-sm">{stage.label}</span></div>
-                <div className="flex items-center gap-1"><Badge variant="secondary" className="bg-slate-100">{stageLeads.length}</Badge>{isCustom && <button onClick={() => removeStage(stage.key)} className="text-red-400 hover:text-red-600" title="Remove column"><X className="w-3.5 h-3.5" /></button>}</div>
+            <div key={stage.key} onDragOver={e => e.preventDefault()} onDrop={() => { if (dragId) { moveLead(dragId, stage.key); setDragId(null); } }} className="w-[272px] flex-shrink-0 rounded-3xl bg-[#E9E8E4] p-2.5">
+              <div className="flex items-center justify-between px-1.5 pt-1 pb-2.5">
+                <div className="flex items-center gap-2"><div className={`w-2.5 h-2.5 rounded-full ${stage.dot}`} /><span className="font-extrabold text-sm">{stage.label}</span></div>
+                <div className="flex items-center gap-1"><span className="text-xs font-extrabold bg-white rounded-full px-2.5 py-0.5">{stageLeads.length}</span>{isCustom && <button onClick={() => removeStage(stage.key)} className="text-red-400 hover:text-red-600" title="Remove column"><X className="w-3.5 h-3.5" /></button>}</div>
               </div>
-              <div className="bg-slate-100 rounded-b-xl p-2 min-h-[400px] space-y-2">
+              <div className="min-h-[400px] space-y-2">
                 {stageLeads.map(l => (
-                  <div key={l.id} draggable onDragStart={() => setDragId(l.id)} onClick={() => setDetailLead(l)} className="bg-white p-3 rounded-xl shadow-sm hover:shadow-md hover:ring-2 hover:ring-orange-300 cursor-pointer transition">
+                  <div key={l.id} draggable onDragStart={() => setDragId(l.id)} onClick={() => setDetailLead(l)} className="bg-white p-3.5 rounded-[18px] hover:ring-2 hover:ring-[#EE5A28]/40 cursor-pointer transition">
                     <div className="flex items-start justify-between gap-2"><div className="flex-1 min-w-0"><div className="font-semibold text-sm truncate">{l.name}</div><div className="text-xs text-slate-500 truncate">{l.course}</div></div><Badge variant="outline" className="text-[10px] px-1.5">{l.source}</Badge></div>
                     <div className="mt-2 space-y-1 text-xs text-slate-600"><div className="flex items-center gap-1.5"><Phone className="w-3 h-3" />{l.phone}</div></div>
                     {l.notes && <div className="mt-2 text-[11px] text-slate-500 bg-amber-50 border-l-2 border-amber-400 px-2 py-1 rounded truncate italic">📝 {l.notes}</div>}
@@ -1266,8 +1249,8 @@ function Admissions({ currentUser }) {
             </div>
           );})}
           {/* Add New Column tile */}
-          <div className="w-80 flex-shrink-0">
-            <button onClick={addStage} className="w-full h-full min-h-[460px] rounded-xl border-2 border-dashed border-slate-300 hover:border-orange-400 bg-slate-50/50 hover:bg-orange-50/50 flex flex-col items-center justify-center gap-2 text-slate-500 hover:text-orange-600 transition">
+          <div className="w-[272px] flex-shrink-0">
+            <button onClick={addStage} className="w-full h-full min-h-[460px] rounded-3xl border-2 border-dashed border-slate-300 hover:border-orange-400 bg-slate-50/50 hover:bg-orange-50/50 flex flex-col items-center justify-center gap-2 text-slate-500 hover:text-orange-600 transition">
               <div className="w-12 h-12 rounded-full bg-white shadow-sm flex items-center justify-center"><Plus className="w-6 h-6" /></div>
               <div className="font-semibold text-sm">Add Custom Column</div>
               <div className="text-xs">e.g. Trial Booked, Not Interested</div>
@@ -1279,8 +1262,8 @@ function Admissions({ currentUser }) {
       {view === 'list' && activeMonth !== 'all' && (
         <div className="grid gap-3">
           {filtered.map(l => { const stage = ALL_STAGES.find(s => s.key === l.status) || STAGES[0]; return (
-            <Card key={l.id} className="rounded-2xl border-0 shadow-sm hover:shadow-lg hover:ring-1 hover:ring-orange-200 cursor-pointer transition" onClick={() => setDetailLead(l)}><CardContent className="p-4 flex items-center gap-4 flex-wrap">
-              <Avatar className="w-11 h-11"><AvatarFallback className="bg-orange-500 text-white text-sm font-bold">{initials(l.name)}</AvatarFallback></Avatar>
+            <Card key={l.id} className="rounded-3xl border-0 shadow-none hover:shadow-lg hover:ring-1 hover:ring-orange-200 cursor-pointer transition" onClick={() => setDetailLead(l)}><CardContent className="p-4 flex items-center gap-4 flex-wrap">
+              <Avatar className="w-11 h-11"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-sm font-bold">{initials(l.name)}</AvatarFallback></Avatar>
               <div className="flex-1 min-w-[180px]"><div className="flex items-center gap-2"><div className="font-semibold">{l.name}</div><Badge className={`${stage.chip} border-0 text-[10px]`}>{stage.label}</Badge></div><div className="text-xs text-slate-500">{l.course} · {l.city || '—'}</div>{l.notes && <div className="text-[11px] text-amber-700 italic mt-0.5 truncate">📝 {l.notes}</div>}</div>
               <div className="text-sm"><div className="flex items-center gap-1.5 text-slate-600"><Phone className="w-3 h-3" />{l.phone}</div></div>
               <Badge variant="outline" className="text-[10px]">{l.source}</Badge>
@@ -1328,7 +1311,7 @@ function LeadDetailDialog({ lead, onClose, onUpdated, onDelete, stages, courses,
       <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-start gap-3">
-            <Avatar className="w-14 h-14 flex-shrink-0"><AvatarFallback className="bg-gradient-to-br from-orange-500 to-red-500 text-white text-lg font-bold">{initials(lead.name)}</AvatarFallback></Avatar>
+            <Avatar className="w-14 h-14 flex-shrink-0"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-lg font-bold">{initials(lead.name)}</AvatarFallback></Avatar>
             <div className="flex-1">
               <DialogTitle className="text-2xl">{editing ? <Input value={form.name || ''} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} className="text-xl font-bold" /> : lead.name}</DialogTitle>
               <div className="flex items-center gap-2 mt-1 flex-wrap"><Badge className={`${stage.chip} border-0`}>{stage.label}</Badge><Badge variant="outline" className="text-[10px]">{lead.source}</Badge><span className="text-xs text-slate-500">Created: {(lead.createdAt || '').slice(0, 10)}</span></div>
@@ -1445,10 +1428,10 @@ function FollowupCenter({ onOpen, reload, stages }) {
   };
 
   const tabs = [
-    { k: 'overdue', label: 'Overdue', icon: '🔥', count: data.counts.overdue || 0, color: 'from-red-500 to-rose-600', text: 'text-red-700' },
-    { k: 'dueToday', label: 'Due Today', icon: '⏰', count: data.counts.dueToday || 0, color: 'from-orange-500 to-amber-600', text: 'text-orange-700' },
-    { k: 'upcoming', label: 'Upcoming (7d)', icon: '📅', count: data.counts.upcoming || 0, color: 'from-blue-500 to-cyan-600', text: 'text-blue-700' },
-    { k: 'completed', label: 'Completed', icon: '✅', count: data.counts.completed || 0, color: 'from-emerald-500 to-teal-600', text: 'text-emerald-700' },
+    { k: 'overdue', label: 'Overdue', icon: '🔥', count: data.counts.overdue || 0, color: 'bg-[#FDE8E8] text-[#B42318]', text: 'text-red-700' },
+    { k: 'dueToday', label: 'Due Today', icon: '⏰', count: data.counts.dueToday || 0, color: 'bg-[#FFE7DB] text-[#8A3414]', text: 'text-orange-700' },
+    { k: 'upcoming', label: 'Upcoming (7d)', icon: '📅', count: data.counts.upcoming || 0, color: 'bg-[#E3ECFF] text-[#2A4BB8]', text: 'text-blue-700' },
+    { k: 'completed', label: 'Completed', icon: '✅', count: data.counts.completed || 0, color: 'bg-[#E6F4EC] text-[#1F7A50]', text: 'text-emerald-700' },
   ];
 
   const rows = data[tab] || [];
@@ -1460,30 +1443,27 @@ function FollowupCenter({ onOpen, reload, stages }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {tabs.map(t => (
           <button key={t.k} onClick={() => setTab(t.k)} className="text-left">
-            <Card className={`rounded-2xl border-0 shadow-sm hover:shadow-xl transition ${tab === t.k ? 'ring-2 ring-orange-500 scale-[1.02]' : ''}`}>
-              <CardContent className={`p-4 bg-gradient-to-br ${t.color} text-white rounded-2xl relative overflow-hidden`}>
-                <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-white/10 blur-xl" />
-                <div className="relative flex items-start justify-between">
-                  <span className="text-2xl">{t.icon}</span>
-                  <div className="text-4xl font-black">{t.count}</div>
-                </div>
-                <div className="mt-2 text-sm font-bold uppercase tracking-wider opacity-90 relative">{t.label}</div>
-              </CardContent>
-            </Card>
+            <div className={`rounded-[22px] p-4 transition hover:-translate-y-0.5 ${tab === t.k ? 'bg-[#17181C] text-white' : 'bg-white'}`}>
+              <div className="flex items-start justify-between">
+                <span className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg ${t.color}`}>{t.icon}</span>
+                <div className="text-[34px] leading-none font-extrabold tracking-tight">{t.count}</div>
+              </div>
+              <div className={`mt-3 text-sm font-bold ${tab === t.k ? 'text-[#A9AAB1]' : 'text-[#6E6F76]'}`}>{t.label}</div>
+            </div>
           </button>
         ))}
       </div>
 
       {/* Rows */}
-      <Card className="rounded-2xl border-0 shadow-sm">
+      <Card className="rounded-3xl border-0 shadow-none">
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2">{tabs.find(t => t.k === tab)?.icon} {tabs.find(t => t.k === tab)?.label} <Badge className="bg-slate-900 text-white border-0 ml-1">{rows.length}</Badge></CardTitle><CardDescription>Follow-up log, snooze, or log the call outcome</CardDescription></CardHeader>
         <CardContent className="space-y-2">
           {rows.map(l => {
             const stage = stages.find(s => s.key === l.status) || stages[0];
             const overdue = l.followupDate && l.followupDate < todayStr;
             return (
-              <div key={l.id} className={`p-3 rounded-xl border-2 flex items-center gap-3 flex-wrap transition hover:shadow-md ${overdue && tab !== 'completed' ? 'border-red-200 bg-red-50/30' : tab === 'completed' ? 'border-emerald-200 bg-emerald-50/30' : 'border-slate-200 bg-white'}`}>
-                <Avatar className="w-11 h-11"><AvatarFallback className="bg-gradient-to-br from-orange-500 to-red-500 text-white font-bold">{initials(l.name)}</AvatarFallback></Avatar>
+              <div key={l.id} className={`p-3.5 rounded-[18px] flex items-center gap-3 flex-wrap transition ${overdue && tab !== 'completed' ? 'bg-[#FFF4F0]' : tab === 'completed' ? 'bg-[#F0F8F3]' : 'bg-[#F7F6F3]'}`}>
+                <Avatar className="w-11 h-11"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] font-bold">{initials(l.name)}</AvatarFallback></Avatar>
                 <div className="flex-1 min-w-[180px]">
                   <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">{l.name}<Badge className={`${stage.chip} border-0 text-[10px]`}>{stage.label}</Badge>{l.assignedToName && <span className="text-[10px] text-slate-500">· {l.assignedToName}</span>}</div>
                   <div className="text-xs text-slate-500 flex items-center gap-3 flex-wrap mt-0.5">
@@ -1634,7 +1614,7 @@ function SpreadsheetView({ leads, stages, moveLead, del, setDetailLead, managers
   ];
 
   return (
-    <Card className="rounded-2xl border-0 shadow-sm overflow-hidden">
+    <Card className="rounded-3xl border-0 shadow-none overflow-hidden">
       {/* Toolbar */}
       <div className="flex items-center justify-between flex-wrap gap-2 p-3 bg-slate-50 border-b">
         <div className="flex items-center gap-2 flex-wrap">
@@ -1937,35 +1917,35 @@ function Fees({ currentUser }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>{openBatch ? (<><Button variant="ghost" size="sm" onClick={() => setOpenBatchId(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl font-bold flex items-center gap-2"><FolderOpen className="w-7 h-7 text-orange-500" /> {openBatch.name} · Fees</h1></>) : (<><h1 className="text-3xl font-bold">Fees & Finance</h1><p className="text-slate-500">Manage collections, EMIs & installments</p></>)}</div>
+        <div>{openBatch ? (<><Button variant="ghost" size="sm" onClick={() => setOpenBatchId(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><FolderOpen className="w-7 h-7 text-orange-500" /> {openBatch.name} · Fees</h1></>) : (<><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Fees & Finance</h1><p className="text-slate-500">Manage collections, EMIs & installments</p></>)}</div>
         {tab === 'fees' && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Fee</Button>}
       </div>
 
       {isSuper && (
-        <div className="inline-flex bg-slate-100 p-1 rounded-full">
-          <button onClick={() => setTab('fees')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${tab === 'fees' ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}><IndianRupee className="w-4 h-4 mr-1 inline" /> Fees Collection</button>
-          <button onClick={() => setTab('expenses')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${tab === 'expenses' ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}><TrendingDown className="w-4 h-4 mr-1 inline" /> Expenses</button>
+        <div className="inline-flex bg-white p-1 rounded-full">
+          <button onClick={() => setTab('fees')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${tab === 'fees' ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><IndianRupee className="w-4 h-4 mr-1 inline" /> Fees Collection</button>
+          <button onClick={() => setTab('expenses')} className={`px-5 py-2 rounded-full text-sm font-semibold transition ${tab === 'expenses' ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><TrendingDown className="w-4 h-4 mr-1 inline" /> Expenses</button>
         </div>
       )}
 
       {tab === 'expenses' && isSuper && <ExpensesPanel currentUser={currentUser} />}
       {!(tab === 'expenses' && isSuper) && <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map(c => (<Card key={c.label} className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className={`w-10 h-10 rounded-xl ${c.bg} ${c.text} flex items-center justify-center`}><c.icon className="w-5 h-5" /></div><div className="mt-3 text-2xl font-bold">{c.value}</div><div className="text-sm text-slate-500">{c.label}</div></CardContent></Card>))}
+        {kpis.map(c => (<Card key={c.label} className="rounded-3xl border-0 shadow-none"><CardContent className="p-5"><div className={`w-10 h-10 rounded-xl ${c.bg} ${c.text} flex items-center justify-center`}><c.icon className="w-5 h-5" /></div><div className="mt-3 text-2xl font-bold">{c.value}</div><div className="text-sm text-slate-500">{c.label}</div></CardContent></Card>))}
       </div>
 
       {!openBatchId && (
         <>
           <div className="grid md:grid-cols-2 gap-4">
             {Object.entries(stats.byCourse).map(([course, d]) => (
-              <Card key={course} className="rounded-2xl border-0 shadow-sm"><CardHeader className="pb-2"><CardTitle className="text-base">{course}</CardTitle><CardDescription>{d.count} students</CardDescription></CardHeader><CardContent><div className="flex justify-between text-sm mb-1"><span className="text-emerald-700 font-semibold">Collected</span><span>{formatINR(d.collected)}</span></div><div className="flex justify-between text-sm mb-3"><span className="text-red-600 font-semibold">Pending</span><span>{formatINR(d.pending)}</span></div><Progress value={d.collected + d.pending > 0 ? (d.collected / (d.collected + d.pending)) * 100 : 0} className="h-2" /></CardContent></Card>
+              <Card key={course} className="rounded-3xl border-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-base">{course}</CardTitle><CardDescription>{d.count} students</CardDescription></CardHeader><CardContent><div className="flex justify-between text-sm mb-1"><span className="text-emerald-700 font-semibold">Collected</span><span>{formatINR(d.collected)}</span></div><div className="flex justify-between text-sm mb-3"><span className="text-red-600 font-semibold">Pending</span><span>{formatINR(d.pending)}</span></div><Progress value={d.collected + d.pending > 0 ? (d.collected / (d.collected + d.pending)) * 100 : 0} className="h-2" /></CardContent></Card>
             ))}
           </div>
           <div>
             <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-lg">Batch Folders</h3><Button variant="outline" size="sm" onClick={() => setOpenBatchId('__all__')}>Show All Fees</Button></div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {batches.map(b => (
-                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div></CardContent></Card></button>
+                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div></CardContent></Card></button>
               ))}
             </div>
           </div>
@@ -1973,7 +1953,7 @@ function Fees({ currentUser }) {
       )}
 
       {openBatchId && (
-        <Card className="rounded-2xl border-0 shadow-sm">
+        <Card className="rounded-3xl border-0 shadow-none">
           <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle>Student Fee Records</CardTitle><div className="flex gap-2"><div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search..." className="pl-9 w-56 rounded-full" value={search} onChange={e => setSearch(e.target.value)} /></div><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-32 rounded-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Status</SelectItem><SelectItem value="paid">Paid</SelectItem><SelectItem value="partial">Partial</SelectItem><SelectItem value="pending">Pending</SelectItem></SelectContent></Select></div></CardHeader>
           <CardContent className="p-0"><Table>
             <TableHeader className="bg-slate-50"><TableRow><TableHead>Student</TableHead><TableHead>Course</TableHead><TableHead>Batch</TableHead><TableHead>Installments</TableHead><TableHead>Total</TableHead><TableHead>Paid</TableHead><TableHead>Pending</TableHead><TableHead>Status</TableHead><TableHead></TableHead></TableRow></TableHeader>
@@ -2112,7 +2092,7 @@ function Fees({ currentUser }) {
                 <div className="font-bold text-slate-900 flex items-center gap-2"><Wallet className="w-4 h-4 text-orange-500" /> Record Initial Payment Now?</div>
                 <div className="text-xs text-slate-500 mt-0.5">If the student is paying today, capture it here — it will auto-log to Payment History</div>
               </div>
-              <Switch checked={addForm.recordInitialPayment} onCheckedChange={v => setAddForm(f => ({ ...f, recordInitialPayment: v }))} className="data-[state=checked]:bg-orange-500" />
+              <Switch checked={addForm.recordInitialPayment} onCheckedChange={v => setAddForm(f => ({ ...f, recordInitialPayment: v }))} className="data-[state=checked]:bg-[#1F8A5B]" />
             </div>
 
             {addForm.recordInitialPayment && (
@@ -2164,7 +2144,7 @@ function Fees({ currentUser }) {
                 <Label className="text-xs font-bold uppercase text-slate-500">Payment Mode *</Label>
                 <div className="grid grid-cols-4 gap-2 mt-2">
                   {[{k:'cash',i:'💵'},{k:'upi',i:'📱'},{k:'bank_transfer',i:'🏦'},{k:'card',i:'💳'}].map(m => (
-                    <button key={m.k} type="button" onClick={() => setPaidEdit(p => ({ ...p, form: { ...p.form, method: m.k } }))} className={`p-2 rounded-lg border-2 text-center transition ${paidEdit.form.method === m.k ? 'bg-orange-500 text-white border-transparent shadow' : 'bg-white border-slate-200 hover:border-orange-300'}`}>
+                    <button key={m.k} type="button" onClick={() => setPaidEdit(p => ({ ...p, form: { ...p.form, method: m.k } }))} className={`p-2 rounded-lg border-2 text-center transition ${paidEdit.form.method === m.k ? 'bg-[#17181C] text-white border-transparent' : 'bg-white border-transparent hover:border-[#EE5A28]/40'}`}>
                       <div className="text-lg">{m.i}</div>
                       <div className="text-[10px] font-bold uppercase">{METHOD_META[m.k]?.label || m.k}</div>
                     </button>
@@ -2349,11 +2329,11 @@ function PaymentHistory({ currentUser }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2"><Wallet className="w-8 h-8 text-orange-500" /> Payment History</h1>
+          <h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><Wallet className="w-8 h-8 text-orange-500" /> Payment History</h1>
           <p className="text-slate-500 text-sm">Every fee collection, cash or online — searchable, filterable, editable</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search payment, student name, amount…" className="pl-9 w-72 rounded-full bg-white" value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input placeholder="Search payment, student name, amount…" className="pl-9 w-72 rounded-full bg-white border-0 h-11" value={search} onChange={e => setSearch(e.target.value)} /></div>
           <Select value={periodFilter} onValueChange={setPeriodFilter}><SelectTrigger className="w-40 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">All Time</SelectItem>
             <SelectItem value="today">Today</SelectItem>
@@ -2376,77 +2356,30 @@ function PaymentHistory({ currentUser }) {
 
       {/* KPI CARDS — Mode Breakdown + Pending */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <button onClick={() => setModeFilter('all')} className="text-left">
-          <Card className={`rounded-2xl border-0 shadow-sm hover:shadow-lg transition ${modeFilter === 'all' ? 'ring-2 ring-orange-500' : ''}`}>
-            <CardContent className="p-4 bg-gradient-to-br from-orange-500 to-red-500 text-white rounded-2xl">
-              <Wallet className="w-5 h-5 opacity-70" />
-              <div className="mt-2 text-xl font-black">{formatINR(totalReceived)}</div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-80">Total Received</div>
-              <div className="text-[10px] mt-1 opacity-70">{stats?.count || 0} txns</div>
-            </CardContent>
-          </Card>
-        </button>
-        <button onClick={() => setModeFilter('cash')} className="text-left">
-          <Card className={`rounded-2xl border-0 border-l-4 border-l-emerald-500 shadow-sm hover:shadow-lg transition ${modeFilter === 'cash' ? 'ring-2 ring-emerald-500' : ''}`}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between"><span className="text-lg">💵</span><Badge className="bg-emerald-100 text-emerald-700 border-0 text-[10px]">CASH</Badge></div>
-              <div className="mt-2 text-xl font-black text-emerald-700">{formatINR(stats?.byMode?.cash || 0)}</div>
-              <div className="text-[11px] text-slate-500 font-semibold">Cash Received</div>
-              <div className="text-[10px] mt-1 text-slate-400">{stats?.byModeCount?.cash || 0} txns</div>
-            </CardContent>
-          </Card>
-        </button>
-        <button onClick={() => setModeFilter('upi')} className="text-left">
-          <Card className={`rounded-2xl border-0 border-l-4 border-l-violet-500 shadow-sm hover:shadow-lg transition ${modeFilter === 'upi' ? 'ring-2 ring-violet-500' : ''}`}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between"><span className="text-lg">📱</span><Badge className="bg-violet-100 text-violet-700 border-0 text-[10px]">UPI</Badge></div>
-              <div className="mt-2 text-xl font-black text-violet-700">{formatINR(stats?.byMode?.upi || 0)}</div>
-              <div className="text-[11px] text-slate-500 font-semibold">UPI Received</div>
-              <div className="text-[10px] mt-1 text-slate-400">{stats?.byModeCount?.upi || 0} txns</div>
-            </CardContent>
-          </Card>
-        </button>
-        <button onClick={() => setModeFilter('bank_transfer')} className="text-left">
-          <Card className={`rounded-2xl border-0 border-l-4 border-l-blue-500 shadow-sm hover:shadow-lg transition ${modeFilter === 'bank_transfer' ? 'ring-2 ring-blue-500' : ''}`}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between"><span className="text-lg">🏦</span><Badge className="bg-blue-100 text-blue-700 border-0 text-[10px]">BANK</Badge></div>
-              <div className="mt-2 text-xl font-black text-blue-700">{formatINR(stats?.byMode?.bank_transfer || 0)}</div>
-              <div className="text-[11px] text-slate-500 font-semibold">Bank Transfer</div>
-              <div className="text-[10px] mt-1 text-slate-400">{stats?.byModeCount?.bank_transfer || 0} txns</div>
-            </CardContent>
-          </Card>
-        </button>
-        <button onClick={() => setModeFilter('card')} className="text-left">
-          <Card className={`rounded-2xl border-0 border-l-4 border-l-amber-500 shadow-sm hover:shadow-lg transition ${modeFilter === 'card' ? 'ring-2 ring-amber-500' : ''}`}>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between"><span className="text-lg">💳</span><Badge className="bg-amber-100 text-amber-700 border-0 text-[10px]">CARD</Badge></div>
-              <div className="mt-2 text-xl font-black text-amber-700">{formatINR(stats?.byMode?.card || 0)}</div>
-              <div className="text-[11px] text-slate-500 font-semibold">Card Payments</div>
-              <div className="text-[10px] mt-1 text-slate-400">{stats?.byModeCount?.card || 0} txns</div>
-            </CardContent>
-          </Card>
-        </button>
-        <button onClick={() => setStatusFilter('pending')} className="text-left">
-          <Card className={`rounded-2xl border-0 shadow-sm hover:shadow-lg transition ${statusFilter === 'pending' ? 'ring-2 ring-red-500' : ''}`}>
-            <CardContent className="p-4 bg-gradient-to-br from-red-500 to-rose-600 text-white rounded-2xl relative overflow-hidden">
-              <div className="absolute -right-4 -top-4 w-16 h-16 rounded-full bg-white/10 blur-xl" />
-              <div className="flex items-center justify-between relative"><TrendingDown className="w-5 h-5 opacity-70" /><Badge className="bg-white/20 text-white border-0 text-[10px]">PENDING</Badge></div>
-              <div className="mt-2 text-xl font-black">{formatINR(stats?.totalPending || 0)}</div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-90">Total Pending</div>
-              <div className="text-[10px] mt-1 opacity-80">All batches combined</div>
-            </CardContent>
-          </Card>
-        </button>
+        {[
+          { k: 'all', tag: 'ALL MODES', amt: totalReceived, sub: `${stats?.count || 0} txns · total received`, bg: 'bg-[#17181C] text-white', chip: 'bg-white/15 text-white', on: modeFilter === 'all' && statusFilter !== 'pending', click: () => setModeFilter('all'), ring: '#EE5A28' },
+          { k: 'cash', tag: 'CASH', amt: stats?.byMode?.cash || 0, sub: `${stats?.byModeCount?.cash || 0} txns`, bg: 'bg-[#E6F4EC] text-[#1F7A50]', chip: 'bg-white text-[#1F7A50]', on: modeFilter === 'cash', click: () => setModeFilter('cash'), ring: '#EE5A28' },
+          { k: 'upi', tag: 'UPI', amt: stats?.byMode?.upi || 0, sub: `${stats?.byModeCount?.upi || 0} txns`, bg: 'bg-[#EFE7FF] text-[#5B35B5]', chip: 'bg-white text-[#5B35B5]', on: modeFilter === 'upi', click: () => setModeFilter('upi'), ring: '#EE5A28' },
+          { k: 'bank_transfer', tag: 'BANK TRANSFER', amt: stats?.byMode?.bank_transfer || 0, sub: `${stats?.byModeCount?.bank_transfer || 0} txns`, bg: 'bg-[#E3ECFF] text-[#2A4BB8]', chip: 'bg-white text-[#2A4BB8]', on: modeFilter === 'bank_transfer', click: () => setModeFilter('bank_transfer'), ring: '#EE5A28' },
+          { k: 'card', tag: 'CARD', amt: stats?.byMode?.card || 0, sub: `${stats?.byModeCount?.card || 0} txns`, bg: 'bg-[#FFE7DB] text-[#8A3414]', chip: 'bg-white text-[#8A3414]', on: modeFilter === 'card', click: () => setModeFilter('card'), ring: '#EE5A28' },
+          { k: 'pending', tag: 'PENDING', amt: stats?.totalPending || 0, sub: 'All batches combined', bg: 'bg-[#FDE8E8] text-[#B42318]', chip: 'bg-white text-[#B42318]', on: statusFilter === 'pending', click: () => setStatusFilter('pending'), ring: '#D64545' },
+        ].map(c => (
+          <button key={c.k} onClick={c.click} className={`text-left rounded-[22px] p-4 flex flex-col gap-2 transition hover:-translate-y-0.5 ${c.bg}`} style={c.on ? { boxShadow: `0 0 0 2.5px ${c.ring}` } : undefined}>
+            <span className="flex items-center justify-between w-full"><span className={`text-[10px] font-extrabold tracking-[0.08em] rounded-full px-2.5 py-1 ${c.chip}`}>{c.tag}</span>{c.on && <span className="w-2 h-2 rounded-full bg-current" />}</span>
+            <span className="text-[22px] font-extrabold tracking-[-0.03em]">{formatINR(c.amt)}</span>
+            <span className="text-xs font-bold opacity-70">{c.sub}</span>
+          </button>
+        ))}
       </div>
 
       {/* Batch-wise Pending Breakdown */}
       {stats?.pendingByBatch && Object.keys(stats.pendingByBatch).length > 0 && (
-        <Card className="rounded-2xl border-0 shadow-sm">
+        <Card className="rounded-3xl border-0 shadow-none">
           <CardContent className="p-4">
-            <div className="text-xs font-black uppercase text-slate-600 mb-2 flex items-center gap-2"><FolderOpen className="w-4 h-4 text-orange-500" /> Pending Fees by Batch</div>
+            <div className="text-xs font-extrabold tracking-[0.12em] uppercase text-[#6E6F76] mb-2.5">Pending fees by batch</div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(stats.pendingByBatch).sort((a, b) => b[1] - a[1]).map(([batch, amt]) => (
-                <div key={batch} className={`px-3 py-2 rounded-xl border ${amt > 0 ? 'bg-red-50/50 border-red-200' : 'bg-emerald-50/50 border-emerald-200'}`}>
+                <div key={batch} className={`px-3.5 py-2.5 rounded-[14px] ${amt > 0 ? 'bg-[#FFF4F0]' : 'bg-[#F0F8F3]'}`}>
                   <div className="text-[10px] font-bold uppercase text-slate-500">{batch}</div>
                   <div className={`font-black ${amt > 0 ? 'text-red-600' : 'text-emerald-600'}`}>{formatINR(amt)}</div>
                 </div>
@@ -2458,13 +2391,13 @@ function PaymentHistory({ currentUser }) {
 
       {/* Status pills: Paid / Pending / Both */}
       <div className="flex items-center gap-2 flex-wrap">
-        <div className="inline-flex bg-slate-100 p-1 rounded-full">
+        <div className="inline-flex bg-white p-1 rounded-full">
           {[
             { k: 'paid', label: 'Paid Payments', dot: 'bg-emerald-500' },
             { k: 'pending', label: 'Pending / Unpaid', dot: 'bg-red-500' },
             { k: 'all', label: 'Show Both', dot: 'bg-orange-500' },
           ].map(t => (
-            <button key={t.k} onClick={() => setStatusFilter(t.k)} className={`px-4 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 ${statusFilter === t.k ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}>
+            <button key={t.k} onClick={() => setStatusFilter(t.k)} className={`px-4 py-2 rounded-full text-xs font-bold transition flex items-center gap-1.5 ${statusFilter === t.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${t.dot} inline-block`} /> {t.label}
             </button>
           ))}
@@ -2481,7 +2414,7 @@ function PaymentHistory({ currentUser }) {
       </div>
 
       {/* Payment Table */}
-      <Card className="rounded-2xl border-0 shadow-sm overflow-hidden">
+      <Card className="rounded-3xl border-0 shadow-none overflow-hidden">
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 border-b">
@@ -2558,25 +2491,25 @@ function PaymentHistory({ currentUser }) {
       </Card>
 
       {/* Bottom Stats Bar — Net Amount + Pending Amount (LIVE from Payment History) */}
-      <Card className="rounded-2xl border-0 shadow-lg bg-white sticky bottom-4">
+      <Card className="rounded-[24px] border-0 bg-[#17181C] text-white sticky bottom-4 shadow-[0_18px_40px_-16px_rgba(23,24,28,0.6)]">
         <CardContent className="p-4 flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-3 px-5 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/30">
-            <div className="w-9 h-9 rounded-full bg-white/20 backdrop-blur flex items-center justify-center"><Wallet className="w-5 h-5" /></div>
+          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/[0.07]">
+            <div className="w-9 h-9 rounded-xl bg-[#1F8A5B] flex items-center justify-center"><Wallet className="w-5 h-5" /></div>
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-white/80">Net Amount Received</div>
               <div className="font-black text-xl leading-tight">{formatINR(totalReceived)}</div>
             </div>
           </div>
-          <div className="flex items-center gap-3 px-5 py-2.5 rounded-full bg-gradient-to-r from-red-500 to-rose-600 text-white shadow-lg shadow-red-500/30">
-            <div className="w-9 h-9 rounded-full bg-white/20 backdrop-blur flex items-center justify-center"><TrendingDown className="w-5 h-5" /></div>
+          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/[0.07]">
+            <div className="w-9 h-9 rounded-xl bg-[#D64545] flex items-center justify-center"><TrendingDown className="w-5 h-5" /></div>
             <div>
               <div className="text-[10px] font-bold uppercase tracking-wider text-white/80">Pending Amount</div>
               <div className="font-black text-xl leading-tight">{formatINR(stats?.totalPending || 0)}</div>
             </div>
           </div>
-          <div className="text-sm text-slate-500 flex-1 text-right">
-            <div>Showing <b className="text-slate-900">{filtered.length}</b> of {payments.length} payments</div>
-            <div className="text-xs">Filtered total: <b className="text-slate-900">{formatINR(filteredReceived)}</b></div>
+          <div className="text-sm text-[#A9AAB1] flex-1 text-right">
+            <div>Showing <b className="text-white">{filtered.length}</b> of {payments.length} payments</div>
+            <div className="text-xs">Filtered total: <b className="text-white">{formatINR(filteredReceived)}</b></div>
           </div>
         </CardContent>
       </Card>
@@ -2600,7 +2533,7 @@ function PaymentHistory({ currentUser }) {
               <Label className="text-xs font-bold uppercase text-slate-500">Payment Mode *</Label>
               <div className="grid grid-cols-4 gap-2 mt-2">
                 {[{k:'cash',i:'💵'},{k:'upi',i:'📱'},{k:'bank_transfer',i:'🏦'},{k:'card',i:'💳'}].map(m => (
-                  <button key={m.k} type="button" onClick={() => setForm(f => ({ ...f, method: m.k }))} className={`p-2 rounded-lg border-2 text-center transition ${form.method === m.k ? 'bg-orange-500 text-white border-transparent shadow' : 'bg-white border-slate-200 hover:border-orange-300'}`}>
+                  <button key={m.k} type="button" onClick={() => setForm(f => ({ ...f, method: m.k }))} className={`p-2 rounded-lg border-2 text-center transition ${form.method === m.k ? 'bg-[#17181C] text-white border-transparent' : 'bg-white border-transparent hover:border-[#EE5A28]/40'}`}>
                     <div className="text-lg">{m.i}</div>
                     <div className="text-[10px] font-bold uppercase">{METHOD_META[m.k]?.label || m.k}</div>
                   </button>
@@ -2849,7 +2782,7 @@ function ExpensesPanel({ currentUser }) {
           <div className="grid md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {/* All Expenses master tile */}
             <button onClick={() => setActiveMonth('__ALL__')} className="text-left group">
-              <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden bg-gradient-to-br from-slate-900 to-slate-700 text-white">
+              <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden bg-gradient-to-br from-slate-900 to-slate-700 text-white">
                 <div className="h-24 relative">
                   <List className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                   <div className="absolute top-4 left-4 text-white/80 text-xs font-semibold uppercase tracking-wider">All Expenses · Everything</div>
@@ -2866,7 +2799,7 @@ function ExpensesPanel({ currentUser }) {
 
             {months.map(m => (
               <button key={m.key} onClick={() => setActiveMonth(m.key)} className="text-left group">
-                <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden">
+                <Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden">
                   <div className="h-24 bg-gradient-to-br from-orange-500 via-orange-500 to-amber-500 relative">
                     <Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                     <div className="absolute top-4 left-4 text-white/90 text-xs font-semibold uppercase tracking-wider">{m.key}</div>
@@ -2895,7 +2828,7 @@ function ExpensesPanel({ currentUser }) {
       )}
 
       {activeMonth !== 'all' && catEntries.length > 0 && (
-        <Card className="rounded-2xl border-0 shadow-sm">
+        <Card className="rounded-3xl border-0 shadow-none">
           <CardHeader className="pb-3"><CardTitle className="text-base flex items-center gap-2"><Tag className="w-4 h-4 text-orange-500" /> Category Breakdown (All Time)</CardTitle><CardDescription>Where the money is going</CardDescription></CardHeader>
           <CardContent className="space-y-3">
             {catEntries.map(([cat, amt]) => (
@@ -2914,7 +2847,7 @@ function ExpensesPanel({ currentUser }) {
       )}
 
       {activeMonth !== 'all' && (
-      <Card className="rounded-2xl border-0 shadow-sm">
+      <Card className="rounded-3xl border-0 shadow-none">
         <CardHeader className="flex-row items-center justify-between space-y-0 flex-wrap gap-3">
           <div><CardTitle className="flex items-center gap-2"><Building2 className="w-5 h-5 text-orange-500" /> Expense Ledger</CardTitle><CardDescription>All recorded institute expenses</CardDescription></div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -2977,7 +2910,7 @@ function Faculty({ currentUser }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-3xl font-bold">Faculty</h1><p className="text-slate-500">{faculty.length} mentors</p></div>
+        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Faculty</h1><p className="text-slate-500">{faculty.length} mentors</p></div>
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           {canManage && <DialogTrigger asChild><Button className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> Add Faculty</Button></DialogTrigger>}
           <DialogContent>
@@ -2996,10 +2929,10 @@ function Faculty({ currentUser }) {
       </div>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {faculty.map(f => (
-          <Card key={f.id} className="rounded-2xl border-0 shadow-sm hover:shadow-md transition">
+          <Card key={f.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition">
             <CardContent className="p-5">
               <div className="flex items-start gap-3">
-                <Avatar className="w-14 h-14"><AvatarFallback className="bg-orange-500 text-white text-lg font-bold">{initials(f.name)}</AvatarFallback></Avatar>
+                <Avatar className="w-14 h-14"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-lg font-bold">{initials(f.name)}</AvatarFallback></Avatar>
                 <div className="flex-1 min-w-0"><div className="font-bold truncate">{f.name}</div><div className="text-xs text-slate-500 truncate">{f.email}</div><Badge className="mt-2 bg-orange-100 text-orange-800 border-0 text-[10px]">{f.specialization || 'Mentor'}</Badge></div>
               </div>
               <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t"><div className="text-center"><div className="flex items-center justify-center gap-1 text-amber-500"><Star className="w-3 h-3 fill-amber-400" /><span className="text-sm font-bold">{f.rating?.toFixed(1) || '5.0'}</span></div><div className="text-[10px] text-slate-500 uppercase">Rating</div></div><div className="text-center"><div className="text-sm font-bold">{f.studentsCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Students</div></div><div className="text-center"><div className="text-sm font-bold">{f.batchesCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Batches</div></div></div>
@@ -3032,7 +2965,7 @@ function Batches({ currentUser }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl font-bold">Batches</h1><p className="text-slate-500">{batches.length} active</p></div>{canManage && <Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Batch</Button>}</div>
+      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Batches</h1><p className="text-slate-500">{batches.length} active</p></div>{canManage && <Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Batch</Button>}</div>
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent><DialogHeader><DialogTitle>{editBatch ? 'Edit Batch' : 'Create Batch'}</DialogTitle></DialogHeader>
           <div className="space-y-3">
@@ -3047,7 +2980,7 @@ function Batches({ currentUser }) {
       </Dialog>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {batches.map(b => (
-          <Card key={b.id} className="rounded-2xl border-0 shadow-sm hover:shadow-md transition overflow-hidden">
+          <Card key={b.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition overflow-hidden">
             <div className="h-2 bg-gradient-to-r from-orange-400 to-red-500" />
             <CardContent className="p-5">
               <div className="flex items-start justify-between"><div><div className="font-bold text-lg">{b.name}</div><Badge variant="secondary" className="mt-1 text-[10px]">{b.course}</Badge></div>{canManage && <div className="flex gap-1"><Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => openEdit(b)}><Edit3 className="w-3.5 h-3.5" /></Button><Button size="icon" variant="ghost" className="h-8 w-8 text-red-500" onClick={() => del(b.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}</div>
@@ -3074,10 +3007,10 @@ function Courses({ currentUser }) {
   const del = async (id) => { if (!confirm('Delete this course?')) return; await api(`/courses/${id}`, { method: 'DELETE' }); notify('Course deleted'); load(); };
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl font-bold">Course Management</h1><p className="text-slate-500">{courses.length} courses offered</p></div>{isAdmin && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Course</Button>}</div>
+      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Course Management</h1><p className="text-slate-500">{courses.length} courses offered</p></div>{isAdmin && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Course</Button>}</div>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {courses.map(c => (
-          <Card key={c.id} className="rounded-2xl border-0 shadow-sm hover:shadow-lg transition overflow-hidden">
+          <Card key={c.id} className="rounded-3xl border-0 shadow-none hover:shadow-lg transition overflow-hidden">
             <div className="h-28 bg-gradient-to-br from-orange-500 via-orange-500 to-red-500 relative"><Library className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div>
             <CardContent className="p-5">
               <div className="flex items-start justify-between"><div className="font-bold text-lg leading-tight">{c.name}</div>{isAdmin && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(c.id)}><Trash2 className="w-3.5 h-3.5" /></Button>}</div>
@@ -3137,9 +3070,9 @@ function LMS({ currentUser }) {
 
   if (!selectedCourse) return (
     <div className="space-y-4">
-      <div><h1 className="text-3xl font-bold">Learning Management System</h1><p className="text-slate-500">Select a course to manage modules & lessons</p></div>
+      <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Learning Management System</h1><p className="text-slate-500">Select a course to manage modules & lessons</p></div>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-500 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div><div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div><div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">Enter Course <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
+        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-500 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div><div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div><div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">Enter Course <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
       </div>
     </div>
   );
@@ -3147,17 +3080,17 @@ function LMS({ currentUser }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> All Courses</Button><h1 className="text-3xl font-bold">{selectedCourse.name}</h1><p className="text-slate-500">{modules.length} modules · {totalLessons} lessons</p></div>
+        <div><Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> All Courses</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{selectedCourse.name}</h1><p className="text-slate-500">{modules.length} modules · {totalLessons} lessons</p></div>
         {isAdmin && (<div className="flex gap-2"><Button onClick={() => setModuleOpen(true)} variant="outline" className="rounded-full"><Layers className="w-4 h-4 mr-1" /> New Module</Button><Button onClick={() => { setLessonForm(f => ({ ...f, moduleId: modules[0]?.id || '' })); setLessonOpen(true); }} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Lesson</Button></div>)}
       </div>
 
       {currentUser?.role === 'student' && totalLessons > 0 && (
-        <Card className="rounded-2xl border-0 shadow-sm bg-gradient-to-r from-orange-50 to-amber-50"><CardContent className="p-5 flex items-center gap-4 flex-wrap"><Trophy className="w-10 h-10 text-orange-500" /><div className="flex-1 min-w-[200px]"><div className="text-sm text-slate-500">Your progress</div><div className="text-2xl font-bold">{coursePct}% Complete</div><Progress value={coursePct} className="h-2 mt-2" /></div><div className="text-right"><div className="text-3xl font-black text-orange-600">{completedLessons}/{totalLessons}</div><div className="text-xs text-slate-500">Lessons</div></div></CardContent></Card>
+        <Card className="rounded-3xl border-0 shadow-none bg-gradient-to-r from-orange-50 to-amber-50"><CardContent className="p-5 flex items-center gap-4 flex-wrap"><Trophy className="w-10 h-10 text-orange-500" /><div className="flex-1 min-w-[200px]"><div className="text-sm text-slate-500">Your progress</div><div className="text-2xl font-bold">{coursePct}% Complete</div><Progress value={coursePct} className="h-2 mt-2" /></div><div className="text-right"><div className="text-3xl font-black text-orange-600">{completedLessons}/{totalLessons}</div><div className="text-xs text-slate-500">Lessons</div></div></CardContent></Card>
       )}
 
       <div className="space-y-3">
         {modules.map((m, mIdx) => (
-          <Card key={m.id} className="rounded-2xl border-0 shadow-sm">
+          <Card key={m.id} className="rounded-3xl border-0 shadow-none">
             <CardHeader className="flex-row items-center justify-between space-y-0"><div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg bg-orange-100 text-orange-600 flex items-center justify-center font-bold">{mIdx + 1}</div><div><CardTitle className="text-base">{m.title}</CardTitle><CardDescription>{m.lessons?.length || 0} lessons</CardDescription></div></div>{isAdmin && <Button size="icon" variant="ghost" className="text-red-500 h-8 w-8" onClick={() => delModule(m.id)}><Trash2 className="w-3.5 h-3.5" /></Button>}</CardHeader>
             <CardContent className="pt-0 space-y-2">
               {m.lessons?.map((l, lIdx) => { const Icon = lessonIcon[l.type] || Video; const done = isCompleted(l.id); return (
@@ -3235,7 +3168,7 @@ function Assignments({ currentUser }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-3xl font-bold">Assignments</h1><p className="text-slate-500">{assignments.length} assignments</p></div>
+        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Assignments</h1><p className="text-slate-500">{assignments.length} assignments</p></div>
         <div className="flex gap-2">
           {isAdmin && <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Batches</SelectItem>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>}
           {isAdmin && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Assignment</Button>}
@@ -3244,7 +3177,7 @@ function Assignments({ currentUser }) {
 
       <div className="grid md:grid-cols-2 gap-4">
         {assignments.map(a => (
-          <Card key={a.id} className="rounded-2xl border-0 shadow-sm hover:shadow-md transition cursor-pointer" onClick={() => openDetail(a)}>
+          <Card key={a.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition cursor-pointer" onClick={() => openDetail(a)}>
             <CardContent className="p-5">
               <div className="flex items-start justify-between"><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><ClipboardList className="w-4 h-4 text-orange-500" /><div className="font-bold">{a.title}</div></div><div className="text-xs text-slate-500 mt-1">{a.batchName} · Due {a.dueDate}</div></div>{isAdmin && <Button size="icon" variant="ghost" className="text-red-500 h-8 w-8" onClick={(e) => { e.stopPropagation(); del(a.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>}</div>
               <div className="text-sm text-slate-600 mt-2 line-clamp-2">{a.description}</div>
@@ -3422,11 +3355,11 @@ function UserManagement({ currentUser: me }) {
   const del = async (u) => { if (u.id === me.id) return toast.error("Cannot delete yourself"); if (!confirm(`Delete ${u.name}?`)) return; await api(`/users/${u.id}`, { method: 'DELETE' }); notify('Deleted'); load(); };
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl font-bold">User Management</h1><p className="text-slate-500">Create and manage all users</p></div><Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> Add User</Button></div>
-      <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-0 overflow-x-auto"><Table>
+      <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">User Management</h1><p className="text-slate-500">Create and manage all users</p></div><Button onClick={openAdd} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> Add User</Button></div>
+      <Card className="rounded-3xl border-0 shadow-none"><CardContent className="p-0 overflow-x-auto"><Table>
         <TableHeader className="bg-slate-50"><TableRow><TableHead>User</TableHead><TableHead>Role</TableHead><TableHead>Phone</TableHead><TableHead>Password</TableHead><TableHead>Created</TableHead><TableHead></TableHead></TableRow></TableHeader>
         <TableBody>{users.map(u => (<TableRow key={u.id}>
-          <TableCell><div className="flex items-center gap-3"><Avatar className="w-9 h-9"><AvatarFallback className="bg-orange-500 text-white text-xs font-bold">{initials(u.name)}</AvatarFallback></Avatar><div><div className="font-medium">{u.name} {u.id === me.id && <span className="text-xs text-orange-500">(you)</span>}</div><div className="text-xs text-slate-500">{u.email}</div></div></div></TableCell>
+          <TableCell><div className="flex items-center gap-3"><Avatar className="w-9 h-9"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(u.name)}</AvatarFallback></Avatar><div><div className="font-medium">{u.name} {u.id === me.id && <span className="text-xs text-orange-500">(you)</span>}</div><div className="text-xs text-slate-500">{u.email}</div></div></div></TableCell>
           <TableCell><Badge className={`${ROLE_META[u.role]?.chip} border-0 text-[10px]`}>{ROLE_META[u.role]?.label}</Badge></TableCell>
           <TableCell className="text-sm">{u.phone || '—'}</TableCell>
           <TableCell><div className="flex items-center gap-2"><span className="font-mono text-xs">{showPwFor === u.id ? (u.plainPassword || 'N/A') : '••••••••'}</span><button onClick={() => setShowPwFor(showPwFor === u.id ? null : u.id)} className="text-slate-400">{showPwFor === u.id ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button></div></TableCell>
@@ -3521,10 +3454,10 @@ function RolesPermissions() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-3xl font-bold flex items-center gap-2"><ShieldCheck className="w-7 h-7 text-orange-500" /> Roles & Permissions</h1><p className="text-slate-500">Decide what each role can see and do. Super Admin always has full access. For one specific person, use the shield button in User Management.</p></div>
+        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><ShieldCheck className="w-7 h-7 text-orange-500" /> Roles & Permissions</h1><p className="text-slate-500">Decide what each role can see and do. Super Admin always has full access. For one specific person, use the shield button in User Management.</p></div>
         <div className="flex gap-2"><Button variant="outline" className="rounded-full" onClick={resetDefaults}><RotateCcw className="w-4 h-4 mr-1" /> Recommended defaults</Button><Button disabled={!dirty || saving} onClick={save} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white">{saving ? 'Saving...' : dirty ? 'Save changes' : 'Saved'}</Button></div>
       </div>
-      <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-0 overflow-x-auto">
+      <Card className="rounded-3xl border-0 shadow-none"><CardContent className="p-0 overflow-x-auto">
         <Table>
           <TableHeader className="bg-slate-50"><TableRow><TableHead className="min-w-[260px]">Permission</TableHead><TableHead className="text-center"><div className="flex items-center justify-center gap-1"><Lock className="w-3 h-3" /> Super Admin</div></TableHead>{CONFIGURABLE_ROLES.map(r => <TableHead key={r} className="text-center whitespace-nowrap">{ROLE_META[r]?.label}</TableHead>)}</TableRow></TableHeader>
           <TableBody>
@@ -3543,7 +3476,7 @@ function RolesPermissions() {
           </TableBody>
         </Table>
       </CardContent></Card>
-      <Card className="rounded-2xl border-0 shadow-sm bg-slate-50"><CardContent className="p-4 text-sm text-slate-600 space-y-1">
+      <Card className="rounded-3xl border-0 shadow-none bg-slate-50"><CardContent className="p-4 text-sm text-slate-600 space-y-1">
         <div><b>Only own batches</b>: Faculty sees only batches where they are the assigned faculty, and only students, assignments and community posts of those batches. Other faculty are hidden.</div>
         <div><b>See ALL fees</b>: amounts, revenue, course prices, batch collections and faculty commission. When off, these are hidden everywhere (dashboard, batches, courses).</div>
         <div><b>See only OWN fees</b>: for students — they see only their own total, paid and pending amount.</div>
@@ -3585,14 +3518,14 @@ function Community({ currentUser }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-3xl font-bold">Community</h1><p className="text-slate-500">Discuss · Share · Learn · Earn XP</p></div>
+        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Community</h1><p className="text-slate-500">Discuss · Share · Learn · Earn XP</p></div>
         <div className="flex gap-2 items-center flex-wrap">
           <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">🌐 Global Community</SelectItem>
             <SelectItem value="global">📢 Global Only</SelectItem>
             {batches.map(b => <SelectItem key={b.id} value={b.id}>📁 {b.name}</SelectItem>)}
           </SelectContent></Select>
-          <div className="flex bg-white border rounded-full p-0.5">{[{k:'feed',I:MessageSquare,L:'Feed'},{k:'leaderboard',I:Trophy,L:'Leaderboard'}].map(v => (<button key={v.k} onClick={() => setTab(v.k)} className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium ${tab === v.k ? 'bg-orange-500 text-white' : 'text-slate-600'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
+          <div className="flex bg-white rounded-full p-1">{[{k:'feed',I:MessageSquare,L:'Feed'},{k:'leaderboard',I:Trophy,L:'Leaderboard'}].map(v => (<button key={v.k} onClick={() => setTab(v.k)} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold ${tab === v.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
           <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Post</Button>
         </div>
       </div>
@@ -3601,9 +3534,9 @@ function Community({ currentUser }) {
         <div className="grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-4">
             {posts.map(p => { const Icon = typeIcon[p.type] || MessageSquare; const liked = (p.likes || []).includes(currentUser.id); const batchName = batches.find(b => b.id === p.batchId)?.name; return (
-              <Card key={p.id} className="rounded-2xl border-0 shadow-sm hover:shadow-md transition"><CardContent className="p-5">
+              <Card key={p.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition"><CardContent className="p-5">
                 <div className="flex items-start gap-3">
-                  <Avatar><AvatarFallback className="bg-orange-500 text-white text-xs font-bold">{initials(p.authorName)}</AvatarFallback></Avatar>
+                  <Avatar><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(p.authorName)}</AvatarFallback></Avatar>
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap"><div className="font-semibold text-sm">{p.authorName}</div><Badge className={`${ROLE_META[p.authorRole]?.chip} border-0 text-[10px]`}>{ROLE_META[p.authorRole]?.label}</Badge>{batchName && <Badge variant="outline" className="text-[10px]">📁 {batchName}</Badge>}<div className="text-xs text-slate-400 ml-auto">{new Date(p.createdAt).toLocaleDateString()}</div></div>
                     <div className="mt-2">
@@ -3622,10 +3555,10 @@ function Community({ currentUser }) {
             );})}
             {!posts.length && <div className="text-center text-slate-400 py-10">No posts yet. Be the first!</div>}
           </div>
-          <Card className="rounded-2xl border-0 shadow-sm h-fit sticky top-4">
+          <Card className="rounded-3xl border-0 shadow-none h-fit sticky top-4">
             <CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-5 h-5 text-amber-500" /> Top Learners</CardTitle></CardHeader>
             <CardContent className="space-y-2">
-              {leaderboard.slice(0, 5).map((u, i) => (<div key={u.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50"><div className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i + 1}</div><Avatar className="w-8 h-8"><AvatarFallback className="bg-orange-500 text-white text-xs">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-medium text-sm truncate">{u.name}</div></div><div className="font-bold text-orange-600 text-sm flex items-center gap-1"><Flame className="w-3 h-3" />{u.xp || 0}</div></div>))}
+              {leaderboard.slice(0, 5).map((u, i) => (<div key={u.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50"><div className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i + 1}</div><Avatar className="w-8 h-8"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-medium text-sm truncate">{u.name}</div></div><div className="font-bold text-orange-600 text-sm flex items-center gap-1"><Flame className="w-3 h-3" />{u.xp || 0}</div></div>))}
               {!leaderboard.length && <div className="text-center text-slate-400 py-6 text-sm">No students yet</div>}
             </CardContent>
           </Card>
@@ -3633,7 +3566,7 @@ function Community({ currentUser }) {
       )}
 
       {tab === 'leaderboard' && (
-        <Card className="rounded-2xl border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-6 h-6 text-amber-500" /> XP Leaderboard</CardTitle><CardDescription>Post +10 · Question +15 · Answer +20 · Like +2 · Lesson Complete +10 · Assignment +15</CardDescription></CardHeader><CardContent><div className="grid gap-2">{leaderboard.map((u, i) => (<div key={u.id} className={`flex items-center gap-4 p-4 rounded-2xl border ${i < 3 ? 'bg-gradient-to-r from-orange-50 to-amber-50 border-orange-200' : 'bg-white'}`}><div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-lg ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i < 3 ? ['🥇','🥈','🥉'][i] : i + 1}</div><Avatar className="w-11 h-11"><AvatarFallback className="bg-orange-500 text-white font-bold">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-bold">{u.name}</div><div className="text-xs text-slate-500">{u.course} · {u.batchName || 'No batch'}</div></div><div className="text-right"><div className="text-2xl font-black text-orange-600 flex items-center gap-1 justify-end"><Flame className="w-5 h-5" />{u.xp || 0}</div><div className="text-xs text-slate-500">XP</div></div></div>))}</div></CardContent></Card>
+        <Card className="rounded-3xl border-0 shadow-none"><CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-6 h-6 text-amber-500" /> XP Leaderboard</CardTitle><CardDescription>Post +10 · Question +15 · Answer +20 · Like +2 · Lesson Complete +10 · Assignment +15</CardDescription></CardHeader><CardContent><div className="grid gap-2">{leaderboard.map((u, i) => (<div key={u.id} className={`flex items-center gap-4 p-4 rounded-2xl border ${i < 3 ? 'bg-gradient-to-r from-orange-50 to-amber-50 border-orange-200' : 'bg-white'}`}><div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white font-black text-lg ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i < 3 ? ['🥇','🥈','🥉'][i] : i + 1}</div><Avatar className="w-11 h-11"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] font-bold">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-bold">{u.name}</div><div className="text-xs text-slate-500">{u.course} · {u.batchName || 'No batch'}</div></div><div className="text-right"><div className="text-2xl font-black text-orange-600 flex items-center gap-1 justify-end"><Flame className="w-5 h-5" />{u.xp || 0}</div><div className="text-xs text-slate-500">XP</div></div></div>))}</div></CardContent></Card>
       )}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
@@ -3709,19 +3642,33 @@ function SettingsPage({ currentUser, onUserUpdate }) {
     : { text: 'Browser: Not Supported', cls: 'bg-slate-200 text-slate-600', dot: 'bg-slate-400' };
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div><h1 className="text-3xl font-bold">Settings</h1><p className="text-slate-500">Manage your account</p></div>
-      <Card className="rounded-2xl border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-orange-500" /> Profile</CardTitle></CardHeader><CardContent><div className="flex items-center gap-4"><Avatar className="w-16 h-16"><AvatarFallback className="bg-orange-500 text-white text-xl font-bold">{initials(currentUser.name)}</AvatarFallback></Avatar><div><div className="text-xl font-bold">{currentUser.name}</div><div className="text-sm text-slate-500">{currentUser.email}</div><Badge className={`${ROLE_META[currentUser.role]?.chip} border-0 mt-1`}>{ROLE_META[currentUser.role]?.label}</Badge></div></div></CardContent></Card>
+    <div className="space-y-5">
+      <div><div className="text-sm font-bold text-[#8B8C93]">Account</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Profile &amp; Settings</h1></div>
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
+      <div className="xl:col-span-2 rounded-[28px] bg-white overflow-hidden xl:sticky xl:top-6">
+        <div className="h-28 bg-[#17181C] relative overflow-hidden"><span className="absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-40 blur-[40px] -right-16 -top-24" /><span className="absolute w-40 h-40 rounded-full bg-[#FFC93C] opacity-20 blur-[40px] left-6 -bottom-24" /></div>
+        <div className="px-6 pb-6 -mt-10 relative">
+          <div className="w-20 h-20 rounded-full bg-[#FFE7DB] text-[#B53C14] ring-4 ring-white flex items-center justify-center text-2xl font-extrabold">{initials(currentUser.name)}</div>
+          <div className="mt-3 text-2xl font-extrabold tracking-tight">{currentUser.name}</div>
+          <div className="text-sm text-[#6E6F76] font-semibold">{ROLE_META[currentUser.role]?.label}{currentUser.role === 'student' && currentUser.xp != null ? ` · ${currentUser.xp} XP` : ''}</div>
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
+            {[['Email', currentUser.email], ['Phone', currentUser.phone], ['Course', currentUser.course], ['Batch', currentUser.batchName], ['Mentor', currentUser.mentorName], ['Role', ROLE_META[currentUser.role]?.label]].filter(([, v]) => v).map(([k, v]) => (
+              <div key={k} className="rounded-2xl bg-[#F7F6F3] px-4 py-3 min-w-0"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93] uppercase">{k}</div><div className="text-sm font-bold truncate">{v}</div></div>
+            ))}
+          </div>
+          {currentUser.role === 'student' && <div className="mt-4 text-xs text-[#8B8C93]">To change your name, phone or batch, ask your counselor.</div>}
+        </div>
+      </div>
+      <div className="xl:col-span-3 space-y-5">
 
-      <Card className="rounded-2xl border-0 shadow-sm overflow-hidden">
-        <div className={`h-1 ${notifOn && permission === 'granted' ? 'bg-gradient-to-r from-orange-400 via-red-500 to-amber-500' : 'bg-slate-200'}`} />
-        <CardHeader>
+      <Card className="rounded-3xl border-0 shadow-none overflow-hidden">
+                <CardHeader>
           <CardTitle className="flex items-center gap-2"><Bell className={`w-5 h-5 ${notifOn && permission === 'granted' ? 'text-orange-500 animate-pulse' : 'text-slate-400'}`} /> Browser Notifications</CardTitle>
           <CardDescription>Get instant desktop pop-ups for new leads, payments, submissions and CRM activity — even when this tab is in the background</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Toggle Row */}
-          <div className="flex items-center justify-between p-4 rounded-xl border border-orange-100 bg-gradient-to-r from-orange-50/60 to-amber-50/60">
+          <div className="flex items-center justify-between p-4 rounded-2xl bg-[#F7F6F3]">
             <div>
               <div className="font-semibold text-slate-900 flex items-center gap-2">
                 <Bell className="w-4 h-4 text-orange-500" /> Enable CRM Notifications
@@ -3730,7 +3677,7 @@ function SettingsPage({ currentUser, onUserUpdate }) {
             </div>
             <div className="flex items-center gap-3">
               <span className={`text-xs font-bold ${notifOn ? 'text-emerald-600' : 'text-slate-400'}`}>{notifOn ? 'ON' : 'OFF'}</span>
-              <Switch checked={notifOn && permission === 'granted'} onCheckedChange={toggleNotifs} className="data-[state=checked]:bg-orange-500" />
+              <Switch checked={notifOn && permission === 'granted'} onCheckedChange={toggleNotifs} className="data-[state=checked]:bg-[#1F8A5B]" />
             </div>
           </div>
 
@@ -3752,7 +3699,7 @@ function SettingsPage({ currentUser, onUserUpdate }) {
 
           {/* Test Button */}
           <div className="flex items-center gap-2 pt-1">
-            <Button onClick={testNotif} disabled={!notifOn || permission !== 'granted'} className="bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-50">
+            <Button onClick={testNotif} disabled={!notifOn || permission !== 'granted'} className="bg-[#17181C] hover:bg-[#26272C] text-white disabled:opacity-40">
               <Bell className="w-4 h-4 mr-1" /> Send Test Notification
             </Button>
             <span className="text-xs text-slate-500">Fire a demo pop-up to verify it's working</span>
@@ -3770,8 +3717,10 @@ function SettingsPage({ currentUser, onUserUpdate }) {
         </CardContent>
       </Card>
 
-      <Card className="rounded-2xl border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><Mail className="w-5 h-5 text-orange-500" /> Change Email</CardTitle></CardHeader><CardContent className="space-y-3"><Field label="New Email"><Input type="email" value={emailForm.newEmail} onChange={e => setEmailForm({...emailForm, newEmail: e.target.value})} /></Field><Field label="Current Password"><Input type="password" value={emailForm.password} onChange={e => setEmailForm({...emailForm, password: e.target.value})} /></Field><Button onClick={changeEmail} className="bg-orange-500 hover:bg-orange-600 text-white">Update</Button></CardContent></Card>
-      <Card className="rounded-2xl border-0 shadow-sm"><CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="w-5 h-5 text-orange-500" /> Change Password</CardTitle></CardHeader><CardContent className="space-y-3"><Field label="Current Password"><Input type="password" value={pwForm.currentPassword} onChange={e => setPwForm({...pwForm, currentPassword: e.target.value})} /></Field><Field label="New Password"><Input type="password" value={pwForm.newPassword} onChange={e => setPwForm({...pwForm, newPassword: e.target.value})} /></Field><Field label="Confirm"><Input type="password" value={pwForm.confirm} onChange={e => setPwForm({...pwForm, confirm: e.target.value})} /></Field><Button onClick={changePw} className="bg-orange-500 hover:bg-orange-600 text-white">Update</Button></CardContent></Card>
+      <Card className="rounded-3xl border-0 shadow-none"><CardHeader><CardTitle className="flex items-center gap-2"><Mail className="w-5 h-5 text-orange-500" /> Change Email</CardTitle></CardHeader><CardContent className="space-y-3"><Field label="New Email"><Input type="email" value={emailForm.newEmail} onChange={e => setEmailForm({...emailForm, newEmail: e.target.value})} /></Field><Field label="Current Password"><Input type="password" value={emailForm.password} onChange={e => setEmailForm({...emailForm, password: e.target.value})} /></Field><Button onClick={changeEmail} className="bg-orange-500 hover:bg-orange-600 text-white">Update</Button></CardContent></Card>
+      <Card className="rounded-3xl border-0 shadow-none"><CardHeader><CardTitle className="flex items-center gap-2"><KeyRound className="w-5 h-5 text-orange-500" /> Change Password</CardTitle></CardHeader><CardContent className="space-y-3"><Field label="Current Password"><Input type="password" value={pwForm.currentPassword} onChange={e => setPwForm({...pwForm, currentPassword: e.target.value})} /></Field><Field label="New Password"><Input type="password" value={pwForm.newPassword} onChange={e => setPwForm({...pwForm, newPassword: e.target.value})} /></Field><Field label="Confirm"><Input type="password" value={pwForm.confirm} onChange={e => setPwForm({...pwForm, confirm: e.target.value})} /></Field><Button onClick={changePw} className="bg-orange-500 hover:bg-orange-600 text-white">Update</Button></CardContent></Card>
+      </div>
+      </div>
     </div>
   );
 }
