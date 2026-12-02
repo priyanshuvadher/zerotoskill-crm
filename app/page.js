@@ -556,16 +556,20 @@ function Dashboard({ user, goTo }) {
   const [payments, setPayments] = useState([]);
   const [batches, setBatches] = useState([]);
   const [asgs, setAsgs] = useState([]);
+  const [showFees, setShowFees] = useState(false);
   useEffect(() => { api('/dashboard/stats').then(setStats).catch(() => {}); }, []);
   useEffect(() => {
     if (!user || user.role === 'student') return;
-    if (can(user, 'finance.view') && can(user, 'finance.payments')) api('/payments').then(r => setPayments(r.payments || [])).catch(() => {});
     if (can(user, 'batches.view') || can(user, 'finance.view')) api('/batches').then(r => setBatches(r.batches || [])).catch(() => {});
-    if (can(user, 'assignments.view') && !can(user, 'finance.view')) api('/assignments').then(r => setAsgs(r.assignments || [])).catch(() => {});
+    if (can(user, 'finance.view') && can(user, 'finance.payments')) api('/payments').then(r => setPayments(r.payments || [])).catch(() => {});
+    if (can(user, 'assignments.view')) api('/assignments').then(r => setAsgs(r.assignments || [])).catch(() => {});
   }, [user?.id]);
   if (!stats) return <div className="text-slate-500 flex items-center justify-center h-96"><div className="animate-pulse font-bold">Loading dashboard…</div></div>;
   if (user.role === 'student') return <StudentHome user={user} stats={stats} goTo={goTo} />;
-  const showFinance = !!stats.access?.finance;
+  const hasFinance = !!stats.access?.finance;
+  // Super Admin: fee figures stay hidden on the dashboard until they tap "Show fees"
+  const feesHidden = user.role === 'super_admin' && hasFinance && !showFees;
+  const showFinance = hasFinance && !feesHidden;
   const showLeads = !!stats.access?.leads;
   const today = new Date();
   const hour = today.getHours();
@@ -604,9 +608,18 @@ function Dashboard({ user, goTo }) {
         </div>
         <div className="flex gap-2 flex-wrap">
           {showLeads && <Button variant="outline" onClick={() => goTo('admissions')} className="h-11 px-5"><UserPlus className="w-4 h-4" /> New lead</Button>}
+          {user.role === 'super_admin' && hasFinance && <Button variant="outline" onClick={() => setShowFees(v => !v)} className="h-11 px-5">{showFees ? <><EyeOff className="w-4 h-4" /> Hide fees</> : <><Eye className="w-4 h-4" /> Show fees</>}</Button>}
           {can(user, 'students.manage') && <Button onClick={() => goTo('students')} className="h-11 px-5 bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Plus className="w-4 h-4" /> Add student</Button>}
         </div>
       </header>
+
+      {feesHidden && (
+        <button onClick={() => setShowFees(true)} className="w-full text-left rounded-[24px] bg-white px-5 py-4 flex items-center gap-4 flex-wrap hover:ring-2 hover:ring-[#EE5A28]/30 transition">
+          <span className="w-11 h-11 rounded-2xl bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center flex-shrink-0"><IndianRupee className="w-5 h-5" /></span>
+          <span className="flex-1 min-w-[200px]"><span className="block font-extrabold">Fees & collections are hidden</span><span className="block text-sm text-[#6E6F76]">Collected, pending, monthly chart and recent payments — tap to show</span></span>
+          <span className="flex items-center gap-2 text-sm font-extrabold text-[#EE5A28]"><Eye className="w-4 h-4" /> Show fees</span>
+        </button>
+      )}
 
       {showLeads && stats.todaysFollowups > 0 && (
         <button onClick={() => goTo('admissions')} className="w-full text-left rounded-[24px] bg-[#17181C] text-white px-5 py-4 flex items-center gap-4 flex-wrap">
@@ -616,7 +629,7 @@ function Dashboard({ user, goTo }) {
         </button>
       )}
 
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className={`grid grid-cols-2 gap-4 ${{ 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4' }[kpis.length] || 'lg:grid-cols-4'}`}>
         {kpis.map((k, i) => (
           <button key={k.label} onClick={() => canOpen(user, k.go) && goTo(k.go)} className="text-left rounded-[24px] bg-white p-5 hover:-translate-y-0.5 transition">
             <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-[#5C5D64]">{k.label}</span><ArrowUpRight className="w-4 h-4 text-[#84858C]" /></div>
@@ -660,7 +673,7 @@ function Dashboard({ user, goTo }) {
         )}
       </section>
 
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <section className={`grid grid-cols-1 gap-5 ${{ 1: 'lg:grid-cols-1', 2: 'lg:grid-cols-2', 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-2' }[1 + (batches.length > 0 ? 1 : 0) + (asgs.length > 0 ? 1 : 0) + (showFinance && can(user, 'finance.payments') ? 1 : 0)]}`}>
         {showFinance && can(user, 'finance.payments') && (
           <div className="rounded-[28px] bg-white p-6">
             <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Recent payments</div><button onClick={() => goTo('payments')} className="text-xs font-extrabold text-[#EE5A28]">All →</button></div>
