@@ -148,7 +148,7 @@ function LoginScreen({ onLogin }) {
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const rank = level < 25 ? 'Beginner' : level < 60 ? 'Learner' : level < 100 ? 'Practitioner' : 'Job-ready';
-  const field = 'h-[56px] w-full rounded-[18px] border-[1.5px] border-[#ECEBE7] bg-[#F7F6F3] pl-[50px] pr-4 text-[15px] font-semibold text-[#17181C] placeholder:text-[#A3A4AA] placeholder:font-medium outline-none transition focus:bg-white focus:border-[#EE5A28] focus:shadow-[0_0_0_3px_rgba(238,90,40,0.22)]';
+  const field = 'h-[56px] w-full rounded-[18px] border-[1.5px] border-[#ECEBE7] bg-[#F7F6F3] pl-[50px] pr-4 text-[15px] font-semibold text-[#17181C] placeholder:text-[#84858C] placeholder:font-medium outline-none transition focus:bg-white focus:border-[#EE5A28] focus:shadow-[0_0_0_3px_rgba(238,90,40,0.22)]';
 
   const Tape = ({ reverse, className, starClass }) => (
     <div className={`flex w-max ${reverse ? 'zts-marquee-rev' : 'zts-marquee'} ${className || ''}`}>
@@ -187,7 +187,7 @@ function LoginScreen({ onLogin }) {
               <span className="text-[38px] font-extrabold tracking-[-0.04em] leading-none tabular-nums">{level}<span className="text-[#EE5A28]">%</span></span>
             </div>
             <div className="h-3.5 rounded-full bg-[#34363D] overflow-hidden"><div className="zts-bar h-full rounded-full" style={{ width: `${level}%` }} /></div>
-            <div className="flex justify-between text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]"><span>DAY 1</span><span>PRACTICE</span><span>PROJECTS</span><span>JOB-READY</span></div>
+            <div className="flex justify-between text-[10px] font-extrabold tracking-[0.14em] text-[#A9AAB1]"><span>DAY 1</span><span>PRACTICE</span><span>PROJECTS</span><span>JOB-READY</span></div>
           </div>
         </div>
 
@@ -204,19 +204,19 @@ function LoginScreen({ onLogin }) {
           <span className="self-start flex items-center gap-2 text-xs font-extrabold bg-[#FFF0E9] text-[#8A3414] rounded-full px-3 py-[7px]"><span className="w-[7px] h-[7px] rounded-full bg-[#EE5A28]" />{greet}</span>
           <div className="flex flex-col gap-2">
             <h2 className="text-[44px] sm:text-[50px] font-extrabold tracking-[-0.045em] leading-[0.98]">Welcome<br />back.</h2>
-            <p className="text-[15px] text-[#6E6F76]">Sign in to continue your learning dashboard.</p>
+            <p className="text-[15px] text-[#5C5D64]">Sign in to continue your learning dashboard.</p>
           </div>
 
           <label className="flex flex-col gap-2 text-xs font-extrabold tracking-[0.12em] text-[#3B3D45] mt-1.5">EMAIL ADDRESS
             <span className="relative flex">
-              <Mail className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#8B8C93]" />
+              <Mail className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#6E6F76]" />
               <input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@zerotoskill.in" className={field} />
             </span>
           </label>
 
           <label className="flex flex-col gap-2 text-xs font-extrabold tracking-[0.12em] text-[#3B3D45]">PASSWORD
             <span className="relative flex">
-              <Lock className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#8B8C93]" />
+              <Lock className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#6E6F76]" />
               <input type={showPw ? 'text' : 'password'} required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" className={`${field} pr-[84px]`} />
               <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-[9px] top-[9px] text-xs font-extrabold tracking-normal px-3 py-2.5 rounded-xl bg-white text-[#17181C] shadow-[0_1px_3px_rgba(0,0,0,0.08)]">{showPw ? 'Hide' : 'Show'}</button>
             </span>
@@ -226,7 +226,7 @@ function LoginScreen({ onLogin }) {
             {loading ? <><span className="w-[18px] h-[18px] rounded-full border-[2.5px] border-white/35 border-t-white animate-spin" />Signing in…</> : <>Sign in <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} /></>}
           </button>
 
-          <div className="flex justify-between items-center text-xs font-bold text-[#A3A4AA] border-t border-[#ECEBE7] pt-4 mt-2">
+          <div className="flex justify-between items-center text-xs font-bold text-[#84858C] border-t border-[#ECEBE7] pt-4 mt-2">
             <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5" />Secure login</span>
             <span>© {new Date().getFullYear()} Zero to Skill</span>
           </div>
@@ -277,7 +277,7 @@ function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, 
           <div className={`flex items-center ${collapsed ? 'lg:justify-center' : 'justify-between'} px-2`}>
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center flex-shrink-0 overflow-hidden ring-1 ring-black/5"><Image src="/logo.png" alt="Zero to Skill" width={40} height={40} className="w-full h-full object-contain" /></div>
-              {!collapsed && (<div className="min-w-0 leading-tight"><div className="font-extrabold text-[15px] tracking-tight">Zero to Skill</div><div className="text-[11px] font-semibold text-[#8B8C93] truncate">{ROLE_META[user.role]?.label} workspace</div></div>)}
+              {!collapsed && (<div className="min-w-0 leading-tight"><div className="font-extrabold text-[15px] tracking-tight">Zero to Skill</div><div className="text-[11px] font-semibold text-[#6E6F76] truncate">{ROLE_META[user.role]?.label} workspace</div></div>)}
             </div>
             <button className="lg:hidden w-9 h-9 rounded-xl bg-[#F2F1EE] flex items-center justify-center" onClick={() => setOpen(false)} aria-label="Close menu"><X className="w-4 h-4" /></button>
           </div>
@@ -285,12 +285,12 @@ function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, 
           <nav className="mt-4 flex-1 overflow-y-auto zts-scroll -mx-1 px-1" aria-label="Main">
             {groups.map(g => (
               <div key={g.head} className="mb-1">
-                {showHeads && !collapsed && <div className="text-[10px] font-extrabold tracking-[0.16em] uppercase text-[#A3A4AA] px-3.5 pt-3 pb-1.5">{g.head}</div>}
+                {showHeads && !collapsed && <div className="text-[10px] font-extrabold tracking-[0.16em] uppercase text-[#84858C] px-3.5 pt-3 pb-1.5">{g.head}</div>}
                 {showHeads && collapsed && <div className="hidden lg:block h-px bg-[#F2F1EE] mx-3 my-2" />}
                 <div className="space-y-0.5">
                   {g.items.map(({ key, label, icon: Icon }) => (
                     <button key={key} onClick={() => { setActive(key); setOpen(false); }} title={collapsed ? label : ''}
-                      className={`w-full flex items-center gap-3 ${collapsed ? 'lg:justify-center lg:px-0' : ''} px-3.5 py-2.5 rounded-[14px] text-sm font-bold transition ${active === key ? 'bg-[#17181C] text-white' : 'text-[#6E6F76] hover:bg-[#F2F1EE] hover:text-[#17181C]'}`}>
+                      className={`w-full flex items-center gap-3 ${collapsed ? 'lg:justify-center lg:px-0' : ''} px-3.5 py-2.5 rounded-[14px] text-sm font-bold transition ${active === key ? 'bg-[#17181C] text-white' : 'text-[#5C5D64] hover:bg-[#F2F1EE] hover:text-[#17181C]'}`}>
                       <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={1.9} /><span className={`flex-1 text-left truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
                     </button>
                   ))}
@@ -299,13 +299,13 @@ function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, 
             ))}
           </nav>
 
-          <button onClick={() => setCollapsed(c => !c)} className={`hidden lg:flex items-center gap-2 ${collapsed ? 'justify-center' : 'px-3.5'} py-2 mt-2 rounded-[14px] text-xs font-bold text-[#8B8C93] hover:bg-[#F2F1EE] hover:text-[#17181C]`}>
+          <button onClick={() => setCollapsed(c => !c)} className={`hidden lg:flex items-center gap-2 ${collapsed ? 'justify-center' : 'px-3.5'} py-2 mt-2 rounded-[14px] text-xs font-bold text-[#6E6F76] hover:bg-[#F2F1EE] hover:text-[#17181C]`}>
             {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <><PanelLeftClose className="w-4 h-4" /> Collapse menu</>}
           </button>
 
           <div className={`mt-2 pt-3 border-t border-[#F2F1EE] flex items-center gap-2.5 px-1.5 ${collapsed ? 'lg:flex-col' : ''}`}>
             <div className={`w-10 h-10 rounded-full ${avatarBg} flex items-center justify-center text-xs font-extrabold flex-shrink-0`}>{initials(user.name)}</div>
-            <div className={`flex-1 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}><div className="font-bold text-sm truncate">{user.name}</div><div className="text-xs text-[#8B8C93] truncate">{ROLE_META[user.role]?.label}</div></div>
+            <div className={`flex-1 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}><div className="font-bold text-sm truncate">{user.name}</div><div className="text-xs text-[#6E6F76] truncate">{ROLE_META[user.role]?.label}</div></div>
             <button onClick={onLogout} aria-label="Log out" title="Log out" className="w-9 h-9 rounded-xl bg-[#F2F1EE] hover:bg-[#FFE7DB] flex items-center justify-center flex-shrink-0"><LogOut className="w-4 h-4" /></button>
           </div>
         </div>
@@ -388,7 +388,7 @@ function StudentHome({ user, stats, goTo }) {
           <div>
             <span className="inline-flex items-center gap-2 text-xs font-extrabold bg-[#FFF0E9] text-[#8A3414] rounded-full px-3 py-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#EE5A28]" />{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
             <h1 className="mt-4 text-3xl md:text-[44px] font-extrabold tracking-[-0.04em] leading-[1.02]">{greeting}, {user.name.split(' ')[0]}.</h1>
-            <p className="text-[#6E6F76] mt-2 text-[15px]">{m.course || 'Your course'}{m.batchName ? ` · ${m.batchName}` : ''}{m.mentorName ? ` · Mentor: ${m.mentorName}` : ''}</p>
+            <p className="text-[#5C5D64] mt-2 text-[15px]">{m.course || 'Your course'}{m.batchName ? ` · ${m.batchName}` : ''}{m.mentorName ? ` · Mentor: ${m.mentorName}` : ''}</p>
           </div>
           <div className="flex flex-wrap gap-2.5">
             {canOpen(user, 'lms') && <Button onClick={() => goTo('lms')} className="bg-[#EE5A28] hover:bg-[#D94A1A] h-11 px-6"><PlayCircle className="w-4 h-4" /> Continue learning</Button>}
@@ -399,23 +399,23 @@ function StudentHome({ user, stats, goTo }) {
           <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-20 -top-20" />
           <div className="relative flex items-center justify-between"><span className="text-[11px] font-extrabold tracking-[0.2em] text-[#A9AAB1]">YOUR LEVEL</span><Trophy className="w-5 h-5 text-[#FFC93C]" /></div>
           <div className="relative"><div className="text-6xl font-extrabold tracking-[-0.05em] leading-none">L{level}</div><div className="mt-2 text-sm text-[#A9AAB1] font-semibold">{m.xp || 0} XP earned</div></div>
-          <div className="relative"><div className="h-2.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-[#EE5A28]" style={{ width: `${xpInLevel}%` }} /></div><div className="mt-2 text-[11px] font-bold text-[#8B8C93]">{100 - xpInLevel} XP to level {level + 1}</div></div>
+          <div className="relative"><div className="h-2.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-[#EE5A28]" style={{ width: `${xpInLevel}%` }} /></div><div className="mt-2 text-[11px] font-bold text-[#A9AAB1]">{100 - xpInLevel} XP to level {level + 1}</div></div>
         </button>
       </div>
 
       <div className="rounded-[28px] bg-white p-6 md:p-7">
-        <div className="flex items-center justify-between mb-5"><div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#A3A4AA]">YOUR JOURNEY</div><div className="text-lg font-extrabold tracking-tight mt-1">Zero → Skill roadmap</div></div><span className="text-xs font-extrabold bg-[#F2F1EE] rounded-full px-3 py-1.5">Step {Math.min(currentIdx + 1, steps.length)} of {steps.length}</span></div>
+        <div className="flex items-center justify-between mb-5"><div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#84858C]">YOUR JOURNEY</div><div className="text-lg font-extrabold tracking-tight mt-1">Zero → Skill roadmap</div></div><span className="text-xs font-extrabold bg-[#F2F1EE] rounded-full px-3 py-1.5">Step {Math.min(currentIdx + 1, steps.length)} of {steps.length}</span></div>
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
           {steps.map((st, i) => {
             const current = i === currentIdx && !st.done;
             return (
               <button key={st.label} disabled={!st.go || !canOpen(user, st.go)} onClick={() => st.go && goTo(st.go)} className="text-left group disabled:cursor-default self-start min-w-0">
                 <div className="flex items-center gap-2 mb-3">
-                  <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${st.done ? 'bg-[#1F8A5B] text-white' : current ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#A3A4AA]'}`}>{st.done ? <CheckCircle2 className="w-4 h-4" /> : st.locked ? <Lock className="w-4 h-4" /> : <st.icon className="w-4 h-4" />}</span>
+                  <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${st.done ? 'bg-[#1F8A5B] text-white' : current ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#84858C]'}`}>{st.done ? <CheckCircle2 className="w-4 h-4" /> : st.locked ? <Lock className="w-4 h-4" /> : <st.icon className="w-4 h-4" />}</span>
                   {i < steps.length - 1 && <span className={`h-1 flex-1 rounded-full ${st.done ? 'bg-[#1F8A5B]' : 'bg-[#F2F1EE]'}`} />}
                 </div>
-                <div className={`text-sm font-extrabold ${st.done || current ? 'text-[#17181C]' : 'text-[#8B8C93]'}`}>{st.label}</div>
-                <div className="text-xs text-[#8B8C93] mt-0.5 hidden sm:block truncate">{st.sub}</div>
+                <div className={`text-sm font-extrabold ${st.done || current ? 'text-[#17181C]' : 'text-[#6E6F76]'}`}>{st.label}</div>
+                <div className="text-xs text-[#6E6F76] mt-0.5 hidden sm:block truncate">{st.sub}</div>
               </button>
             );
           })}
@@ -427,24 +427,24 @@ function StudentHome({ user, stats, goTo }) {
           <button onClick={() => goTo('fees')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
             <span className="w-10 h-10 rounded-2xl bg-[#FDE8E8] text-[#B42318] flex items-center justify-center"><Wallet className="w-5 h-5" /></span>
             <div className={`mt-4 text-2xl md:text-3xl font-extrabold tracking-tight ${m.pending > 0 ? 'text-[#B42318]' : 'text-[#1F7A50]'}`}>{formatINR(m.pending)}</div>
-            <div className="text-xs text-[#6E6F76] font-bold mt-0.5">My pending fees</div>
-            {m.nextDue && <div className="text-[11px] text-[#8B8C93] mt-1.5">Next: {formatINR(m.nextDue.amount)} · due {m.nextDue.dueDate}</div>}
+            <div className="text-xs text-[#5C5D64] font-bold mt-0.5">My pending fees</div>
+            {m.nextDue && <div className="text-[11px] text-[#6E6F76] mt-1.5">Next: {formatINR(m.nextDue.amount)} · due {m.nextDue.dueDate}</div>}
           </button>
         )}
         <button onClick={() => goTo('assignments')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
           <span className="w-10 h-10 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center"><ClipboardList className="w-5 h-5" /></span>
-          <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.assignmentsSubmitted || 0}<span className="text-[#A3A4AA]">/{m.assignmentsTotal || 0}</span></div>
-          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">Assignments submitted</div>
+          <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.assignmentsSubmitted || 0}<span className="text-[#84858C]">/{m.assignmentsTotal || 0}</span></div>
+          <div className="text-xs text-[#5C5D64] font-bold mt-0.5">Assignments submitted</div>
         </button>
         <button onClick={() => goTo('lms')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
           <span className="w-10 h-10 rounded-2xl bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center"><PlayCircle className="w-5 h-5" /></span>
           <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.lessonsDone || 0}</div>
-          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">Lessons completed</div>
+          <div className="text-xs text-[#5C5D64] font-bold mt-0.5">Lessons completed</div>
         </button>
         <button onClick={() => goTo('community')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
           <span className="w-10 h-10 rounded-2xl bg-[#E6F4EC] text-[#1F7A50] flex items-center justify-center"><Trophy className="w-5 h-5" /></span>
           <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.xp || 0}</div>
-          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">XP points</div>
+          <div className="text-xs text-[#5C5D64] font-bold mt-0.5">XP points</div>
         </button>
       </div>
 
@@ -455,7 +455,7 @@ function StudentHome({ user, stats, goTo }) {
             {pendingAsg.slice(0, 4).map(a => (
               <button key={a.id} onClick={() => goTo('assignments')} className="w-full flex items-center gap-4 py-3 text-left">
                 <span className="w-10 h-10 rounded-2xl bg-[#F2F1EE] flex items-center justify-center flex-shrink-0"><FileText className="w-4 h-4" /></span>
-                <span className="flex-1 min-w-0"><span className="block font-bold text-sm truncate">{a.title}</span><span className="block text-xs text-[#8B8C93] truncate">{a.batchName || 'Assignment'}{a.maxScore ? ` · ${a.maxScore} pts` : ''}</span></span>
+                <span className="flex-1 min-w-0"><span className="block font-bold text-sm truncate">{a.title}</span><span className="block text-xs text-[#6E6F76] truncate">{a.batchName || 'Assignment'}{a.maxScore ? ` · ${a.maxScore} pts` : ''}</span></span>
                 {a.dueDate && <span className="text-xs font-extrabold bg-[#FFF0E9] text-[#B4401A] rounded-full px-3 py-1 flex-shrink-0">Due {a.dueDate}</span>}
               </button>
             ))}
@@ -487,21 +487,21 @@ function MyFees() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><div className="text-sm font-bold text-[#8B8C93]">{fees[0] ? `${fees[0].course}${fees[0].batchName ? ` · ${fees[0].batchName}` : ''}` : 'Your fee status'}</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">My Fees</h1></div>
+        <div><div className="text-sm font-bold text-[#6E6F76]">{fees[0] ? `${fees[0].course}${fees[0].batchName ? ` · ${fees[0].batchName}` : ''}` : 'Your fee status'}</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">My Fees</h1></div>
         <span className={`text-sm font-extrabold rounded-full px-4 py-2 ${pending <= 0 && total > 0 ? 'bg-[#E6F4EC] text-[#1F7A50]' : 'bg-[#FFF3C4] text-[#7A5A00]'}`}>Status: {statusLabel}</span>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
         <div className="lg:col-span-3 rounded-[28px] bg-white p-6 flex flex-wrap items-center gap-6">
           <div className="relative w-[132px] h-[132px] flex-shrink-0">
             <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90"><circle cx="60" cy="60" r={R} fill="none" stroke="#F2F1EE" strokeWidth="12" /><circle cx="60" cy="60" r={R} fill="none" stroke="#1F8A5B" strokeWidth="12" strokeLinecap="round" strokeDasharray={`${(pct / 100) * C} ${C}`} /></svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-extrabold tracking-tight">{pct}%</span><span className="text-xs font-bold text-[#8B8C93]">paid</span></div>
+            <div className="absolute inset-0 flex flex-col items-center justify-center"><span className="text-3xl font-extrabold tracking-tight">{pct}%</span><span className="text-xs font-bold text-[#6E6F76]">paid</span></div>
           </div>
           <div className="flex-1 min-w-[200px]">
-            <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#8B8C93]">PENDING</div>
+            <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#6E6F76]">PENDING</div>
             <div className={`text-4xl font-extrabold tracking-[-0.03em] ${pending > 0 ? 'text-[#B42318]' : 'text-[#1F7A50]'}`}>{formatINR(pending)}</div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]">TOTAL FEE</div><div className="text-lg font-extrabold">{formatINR(total)}</div></div>
-              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]">PAID SO FAR</div><div className="text-lg font-extrabold text-[#1F7A50]">{formatINR(paid)}</div></div>
+              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#6E6F76]">TOTAL FEE</div><div className="text-lg font-extrabold">{formatINR(total)}</div></div>
+              <div className="rounded-2xl bg-[#F7F6F3] px-4 py-3"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#6E6F76]">PAID SO FAR</div><div className="text-lg font-extrabold text-[#1F7A50]">{formatINR(paid)}</div></div>
             </div>
           </div>
         </div>
@@ -524,10 +524,10 @@ function MyFees() {
           <div className="mt-5 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(allInst.length, 6)}, minmax(0, 1fr))` }}>
             {allInst.slice(0, 6).map((i, k) => { const isNext = nextInst && i === nextInst; return (
               <div key={k} className="min-w-0">
-                <div className="flex items-center gap-2"><span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold flex-shrink-0 ${i.paid ? 'bg-[#1F8A5B] text-white' : isNext ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#8B8C93]'}`}>{i.paid ? <CheckCircle2 className="w-4 h-4" /> : k + 1}</span>{k < Math.min(allInst.length, 6) - 1 && <span className={`h-1 flex-1 rounded-full ${i.paid ? 'bg-[#1F8A5B]' : 'bg-[#F2F1EE]'}`} />}</div>
+                <div className="flex items-center gap-2"><span className={`w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold flex-shrink-0 ${i.paid ? 'bg-[#1F8A5B] text-white' : isNext ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#6E6F76]'}`}>{i.paid ? <CheckCircle2 className="w-4 h-4" /> : k + 1}</span>{k < Math.min(allInst.length, 6) - 1 && <span className={`h-1 flex-1 rounded-full ${i.paid ? 'bg-[#1F8A5B]' : 'bg-[#F2F1EE]'}`} />}</div>
                 <div className="mt-2 text-sm font-extrabold truncate">{i.label}</div>
                 <div className="text-xs font-bold">{formatINR(i.amount)}</div>
-                <div className="text-[11px] text-[#8B8C93]">{i.paid ? `Paid ${i.paidDate || ''}` : `Due ${i.dueDate}`}</div>
+                <div className="text-[11px] text-[#6E6F76]">{i.paid ? `Paid ${i.paidDate || ''}` : `Due ${i.dueDate}`}</div>
               </div>
             ); })}
           </div>
@@ -599,7 +599,7 @@ function Dashboard({ user, goTo }) {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="text-sm font-bold text-[#8B8C93]">{today.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} · {roleLine}</div>
+          <div className="text-sm font-bold text-[#6E6F76]">{today.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })} · {roleLine}</div>
           <h1 className="mt-1 text-3xl md:text-[40px] font-extrabold tracking-[-0.04em] leading-tight">{greeting}, <span className="text-[#EE5A28]">{firstName}</span></h1>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -619,9 +619,9 @@ function Dashboard({ user, goTo }) {
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {kpis.map((k, i) => (
           <button key={k.label} onClick={() => canOpen(user, k.go) && goTo(k.go)} className="text-left rounded-[24px] bg-white p-5 hover:-translate-y-0.5 transition">
-            <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-[#6E6F76]">{k.label}</span><ArrowUpRight className="w-4 h-4 text-[#A3A4AA]" /></div>
+            <div className="flex items-center justify-between"><span className="text-[13px] font-bold text-[#5C5D64]">{k.label}</span><ArrowUpRight className="w-4 h-4 text-[#84858C]" /></div>
             <div className={`mt-3 text-2xl md:text-[30px] font-extrabold tracking-[-0.03em] ${k.tone || ''}`}>{k.value}</div>
-            <div className="mt-1 text-xs font-semibold text-[#8B8C93]">{k.sub}</div>
+            <div className="mt-1 text-xs font-semibold text-[#6E6F76]">{k.sub}</div>
           </button>
         ))}
       </section>
@@ -630,7 +630,7 @@ function Dashboard({ user, goTo }) {
         {showFinance && (
           <div className="lg:col-span-3 rounded-[28px] bg-white p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><div className="text-[17px] font-extrabold tracking-tight">Fee collection</div><div className="text-sm text-[#8B8C93]">Collected per month, last 6 months</div></div>
+              <div><div className="text-[17px] font-extrabold tracking-tight">Fee collection</div><div className="text-sm text-[#6E6F76]">Collected per month, last 6 months</div></div>
               <div className="flex gap-2 text-xs font-bold"><span className="rounded-full bg-[#E6F4EC] text-[#1F7A50] px-3 py-1.5">Collected {formatINR(stats.totalRevenue)}</span><span className="rounded-full bg-[#FDE8E8] text-[#B42318] px-3 py-1.5">Pending {formatINR(stats.pendingRevenue)}</span></div>
             </div>
             <div className="mt-6 flex items-end gap-3 h-52">
@@ -638,7 +638,7 @@ function Dashboard({ user, goTo }) {
                 <button key={m.key} onClick={() => canOpen(user, 'payments') && goTo('payments')} className="flex-1 h-full flex flex-col items-center justify-end gap-2 group">
                   <span className="text-[11px] font-extrabold text-[#55565C]">{m.amt ? shortINR(m.amt) : '—'}</span>
                   <span className={`w-full max-w-[56px] rounded-[14px] transition ${!m.amt ? 'bg-[#F2F1EE]' : i === months.length - 1 ? 'bg-[#EE5A28]' : 'bg-[#17181C] group-hover:bg-[#3D3E44]'}`} style={{ height: `${Math.max(6, (m.amt / maxMonth) * 100)}%` }} />
-                  <span className={`text-xs font-bold ${i === months.length - 1 ? 'text-[#EE5A28]' : 'text-[#8B8C93]'}`}>{m.label}</span>
+                  <span className={`text-xs font-bold ${i === months.length - 1 ? 'text-[#EE5A28]' : 'text-[#6E6F76]'}`}>{m.label}</span>
                 </button>
               ))}
             </div>
@@ -651,11 +651,11 @@ function Dashboard({ user, goTo }) {
               {STAGES.map(s => { const n = stats.pipelineCount?.[s.key] || 0; return (
                 <button key={s.key} onClick={() => goTo('admissions')} className="w-full flex items-center gap-3 text-left">
                   <span className="w-24 text-xs font-bold text-[#55565C] truncate">{s.label}</span>
-                  <span className="flex-1 h-8 rounded-[10px] bg-[#F2F1EE] overflow-hidden flex items-center">{n > 0 ? <span className="h-full rounded-[10px] bg-[#17181C] flex items-center justify-end px-2.5 text-[11px] font-extrabold text-white" style={{ width: `${Math.max(12, (n / funnelMax) * 100)}%` }}>{n}</span> : <span className="px-3 text-[11px] font-bold text-[#A3A4AA]">0</span>}</span>
+                  <span className="flex-1 h-8 rounded-[10px] bg-[#F2F1EE] overflow-hidden flex items-center">{n > 0 ? <span className="h-full rounded-[10px] bg-[#17181C] flex items-center justify-end px-2.5 text-[11px] font-extrabold text-white" style={{ width: `${Math.max(12, (n / funnelMax) * 100)}%` }}>{n}</span> : <span className="px-3 text-[11px] font-bold text-[#84858C]">0</span>}</span>
                 </button>
               ); })}
             </div>
-            <div className="mt-4 pt-4 border-t border-[#F2F1EE] text-sm text-[#6E6F76]">Inquiry → Onboarded conversion: <b className="text-[#17181C]">{stats.conversionRate || 0}%</b></div>
+            <div className="mt-4 pt-4 border-t border-[#F2F1EE] text-sm text-[#5C5D64]">Inquiry → Onboarded conversion: <b className="text-[#17181C]">{stats.conversionRate || 0}%</b></div>
           </div>
         )}
       </section>
@@ -664,12 +664,12 @@ function Dashboard({ user, goTo }) {
         {showFinance && can(user, 'finance.payments') && (
           <div className="rounded-[28px] bg-white p-6">
             <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Recent payments</div><button onClick={() => goTo('payments')} className="text-xs font-extrabold text-[#EE5A28]">All →</button></div>
-            {recentPays.length === 0 ? <div className="text-sm text-[#8B8C93] py-6 text-center">No payments yet</div> : (
+            {recentPays.length === 0 ? <div className="text-sm text-[#6E6F76] py-6 text-center">No payments yet</div> : (
               <div className="divide-y divide-[#F2F1EE]">
                 {recentPays.map((p, i) => (
                   <div key={p.id} className="flex items-center gap-3 py-2.5">
                     <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold flex-shrink-0 ${avatarTones[i % avatarTones.length]}`}>{initials(p.studentName)}</span>
-                    <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{p.studentName}</span><span className="block text-xs text-[#8B8C93] truncate">{methodLabel(p.method)} · {String(p.paidAt || '').slice(0, 10)}</span></span>
+                    <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{p.studentName}</span><span className="block text-xs text-[#6E6F76] truncate">{methodLabel(p.method)} · {String(p.paidAt || '').slice(0, 10)}</span></span>
                     <span className="text-sm font-extrabold text-[#1F7A50]">{formatINR(p.amount)}</span>
                   </div>
                 ))}
@@ -683,9 +683,9 @@ function Dashboard({ user, goTo }) {
             <div className="space-y-4">
               {batches.slice(0, 4).map(b => { const cap = Number(b.capacity) || 0; const pct = cap ? Math.min(100, Math.round(((b.studentsCount || 0) / cap) * 100)) : 0; return (
                 <div key={b.id}>
-                  <div className="flex items-center justify-between gap-3"><span className="text-sm font-bold truncate">{b.name}</span><span className="text-xs font-extrabold text-[#6E6F76] flex-shrink-0">{b.studentsCount || 0}{cap ? `/${cap}` : ''} seats</span></div>
+                  <div className="flex items-center justify-between gap-3"><span className="text-sm font-bold truncate">{b.name}</span><span className="text-xs font-extrabold text-[#5C5D64] flex-shrink-0">{b.studentsCount || 0}{cap ? `/${cap}` : ''} seats</span></div>
                   <div className="mt-1.5 h-2 rounded-full bg-[#F2F1EE] overflow-hidden"><div className="h-full rounded-full bg-[#EE5A28]" style={{ width: `${cap ? pct : 100}%`, opacity: cap ? 1 : 0.25 }} /></div>
-                  <div className="mt-1 text-[11px] font-semibold text-[#8B8C93] truncate">{b.facultyName || 'No mentor'}{b.timing ? ` · ${b.timing}` : ''}</div>
+                  <div className="mt-1 text-[11px] font-semibold text-[#6E6F76] truncate">{b.facultyName || 'No mentor'}{b.timing ? ` · ${b.timing}` : ''}</div>
                 </div>
               ); })}
             </div>
@@ -698,7 +698,7 @@ function Dashboard({ user, goTo }) {
               {asgs.slice(0, 5).map(a => (
                 <button key={a.id} onClick={() => goTo('assignments')} className="w-full flex items-center gap-3 py-2.5 text-left">
                   <span className="w-9 h-9 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center flex-shrink-0"><ClipboardList className="w-4 h-4" /></span>
-                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{a.title}</span><span className="block text-xs text-[#8B8C93] truncate">{a.batchName || '—'}{a.dueDate ? ` · due ${a.dueDate}` : ''}</span></span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{a.title}</span><span className="block text-xs text-[#6E6F76] truncate">{a.batchName || '—'}{a.dueDate ? ` · due ${a.dueDate}` : ''}</span></span>
                   <span className="text-xs font-extrabold rounded-full bg-[#F2F1EE] px-2.5 py-1 flex-shrink-0">{a.submissionsCount || 0} in</span>
                 </button>
               ))}
@@ -707,12 +707,12 @@ function Dashboard({ user, goTo }) {
         )}
         <div className="rounded-[28px] bg-white p-6">
           <div className="flex items-center justify-between mb-3"><div className="text-[17px] font-extrabold tracking-tight">Recent admissions</div>{canOpen(user, 'students') && <button onClick={() => goTo('students')} className="text-xs font-extrabold text-[#EE5A28]">All →</button>}</div>
-          {(stats.recentStudents || []).length === 0 ? <div className="text-sm text-[#8B8C93] py-6 text-center">No students yet</div> : (
+          {(stats.recentStudents || []).length === 0 ? <div className="text-sm text-[#6E6F76] py-6 text-center">No students yet</div> : (
             <div className="divide-y divide-[#F2F1EE]">
               {stats.recentStudents.map((s, i) => (
                 <div key={s.id} className="flex items-center gap-3 py-2.5">
                   <span className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold flex-shrink-0 ${avatarTones[(i + 2) % avatarTones.length]}`}>{initials(s.name)}</span>
-                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{s.name}</span><span className="block text-xs text-[#8B8C93] truncate">{s.batch || s.course}</span></span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{s.name}</span><span className="block text-xs text-[#6E6F76] truncate">{s.batch || s.course}</span></span>
                 </div>
               ))}
             </div>
@@ -1448,7 +1448,7 @@ function FollowupCenter({ onOpen, reload, stages }) {
                 <span className={`w-10 h-10 rounded-2xl flex items-center justify-center text-lg ${t.color}`}>{t.icon}</span>
                 <div className="text-[34px] leading-none font-extrabold tracking-tight">{t.count}</div>
               </div>
-              <div className={`mt-3 text-sm font-bold ${tab === t.k ? 'text-[#A9AAB1]' : 'text-[#6E6F76]'}`}>{t.label}</div>
+              <div className={`mt-3 text-sm font-bold ${tab === t.k ? 'text-[#A9AAB1]' : 'text-[#5C5D64]'}`}>{t.label}</div>
             </div>
           </button>
         ))}
@@ -2376,7 +2376,7 @@ function PaymentHistory({ currentUser }) {
       {stats?.pendingByBatch && Object.keys(stats.pendingByBatch).length > 0 && (
         <Card className="rounded-3xl border-0 shadow-none">
           <CardContent className="p-4">
-            <div className="text-xs font-extrabold tracking-[0.12em] uppercase text-[#6E6F76] mb-2.5">Pending fees by batch</div>
+            <div className="text-xs font-extrabold tracking-[0.12em] uppercase text-[#5C5D64] mb-2.5">Pending fees by batch</div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(stats.pendingByBatch).sort((a, b) => b[1] - a[1]).map(([batch, amt]) => (
                 <div key={batch} className={`px-3.5 py-2.5 rounded-[14px] ${amt > 0 ? 'bg-[#FFF4F0]' : 'bg-[#F0F8F3]'}`}>
@@ -3643,20 +3643,20 @@ function SettingsPage({ currentUser, onUserUpdate }) {
 
   return (
     <div className="space-y-5">
-      <div><div className="text-sm font-bold text-[#8B8C93]">Account</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Profile &amp; Settings</h1></div>
+      <div><div className="text-sm font-bold text-[#6E6F76]">Account</div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Profile &amp; Settings</h1></div>
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
       <div className="xl:col-span-2 rounded-[28px] bg-white overflow-hidden xl:sticky xl:top-6">
         <div className="h-28 bg-[#17181C] relative overflow-hidden"><span className="absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-40 blur-[40px] -right-16 -top-24" /><span className="absolute w-40 h-40 rounded-full bg-[#FFC93C] opacity-20 blur-[40px] left-6 -bottom-24" /></div>
         <div className="px-6 pb-6 -mt-10 relative">
           <div className="w-20 h-20 rounded-full bg-[#FFE7DB] text-[#B53C14] ring-4 ring-white flex items-center justify-center text-2xl font-extrabold">{initials(currentUser.name)}</div>
           <div className="mt-3 text-2xl font-extrabold tracking-tight">{currentUser.name}</div>
-          <div className="text-sm text-[#6E6F76] font-semibold">{ROLE_META[currentUser.role]?.label}{currentUser.role === 'student' && currentUser.xp != null ? ` · ${currentUser.xp} XP` : ''}</div>
+          <div className="text-sm text-[#5C5D64] font-semibold">{ROLE_META[currentUser.role]?.label}{currentUser.role === 'student' && currentUser.xp != null ? ` · ${currentUser.xp} XP` : ''}</div>
           <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
             {[['Email', currentUser.email], ['Phone', currentUser.phone], ['Course', currentUser.course], ['Batch', currentUser.batchName], ['Mentor', currentUser.mentorName], ['Role', ROLE_META[currentUser.role]?.label]].filter(([, v]) => v).map(([k, v]) => (
-              <div key={k} className="rounded-2xl bg-[#F7F6F3] px-4 py-3 min-w-0"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93] uppercase">{k}</div><div className="text-sm font-bold truncate">{v}</div></div>
+              <div key={k} className="rounded-2xl bg-[#F7F6F3] px-4 py-3 min-w-0"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#6E6F76] uppercase">{k}</div><div className="text-sm font-bold truncate">{v}</div></div>
             ))}
           </div>
-          {currentUser.role === 'student' && <div className="mt-4 text-xs text-[#8B8C93]">To change your name, phone or batch, ask your counselor.</div>}
+          {currentUser.role === 'student' && <div className="mt-4 text-xs text-[#6E6F76]">To change your name, phone or batch, ask your counselor.</div>}
         </div>
       </div>
       <div className="xl:col-span-3 space-y-5">
@@ -3988,7 +3988,7 @@ function App() {
     }
   }, [user]);
   const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard'); };
-  if (booting) return <div className="min-h-screen flex items-center justify-center bg-[#F2F1EE]"><div className="flex items-center gap-3 text-sm font-bold text-[#6E6F76]"><span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse" />Loading Zero to Skill…</div></div>;
+  if (booting) return <div className="min-h-screen flex items-center justify-center bg-[#F2F1EE]"><div className="flex items-center gap-3 text-sm font-bold text-[#5C5D64]"><span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse" />Loading Zero to Skill…</div></div>;
   if (!user) return <LoginScreen onLogin={setUser} />;
 
   return (
