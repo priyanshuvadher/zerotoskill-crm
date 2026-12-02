@@ -837,30 +837,46 @@ export async function POST(request, { params }) {
       return ok({ success: true, receiptNo, fee: { ...updated, _id: undefined } });
     }
 
-    // ONE-TIME FIX (Super Admin only): move fee schedules that were generated with the old
-    // hard-coded 2025-06-15 start date so they start from the fee's own created date instead.
+    // ONE-TIME FIX (Super Admin only): fee schedules created with the old hard-coded 2025-06-15 start date.
+    // Any 2025 due date that is earlier than the fee's created date is treated as a placeholder:
+    //  - first installment -> the fee's created date (India time)
+    //  - same date as the previous installment (paid/balance split) -> same new date as that one
+    //  - otherwise -> previous installment's date + 1 month
+    // Dates that were already set correctly are kept. The original schedule is saved in installmentsBeforeDateFix.
     // Body: { apply: false } = preview only, { apply: true } = save changes.
     if (route === 'admin/fix-fee-dates') {
       if (!ctx.isSuper) return forbidden();
       const { apply = false } = await request.json().catch(() => ({}));
-      const addMonths = (ymd, k) => { const d = new Date(ymd + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + k); return d.toISOString().slice(0, 10); };
-      const oldSeries = {}; for (let k = 0; k < 24; k++) oldSeries[addMonths('2025-06-15', k)] = k;
+      const addMonths = (ymd, k) => {
+        const [y, m, d] = ymd.split('-').map(Number);
+        const t = new Date(Date.UTC(y, m - 1 + k, 1));
+        const lastDay = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+        t.setUTCDate(Math.min(d, lastDay));
+        return t.toISOString().slice(0, 10);
+      };
       const toIST = (iso) => new Date(new Date(iso).getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
       const fees = await db.collection('fees').find({}).toArray();
-      const fixed = [], skipped = [];
+      const fixed = [];
       for (const fee of fees) {
         const insts = fee.installments || [];
-        if (!insts.length) continue;
-        const inOld = insts.filter(i => i.dueDate in oldSeries).length;
-        if (inOld === 0) continue; // already fine
-        if (inOld !== insts.length) { skipped.push({ studentName: fee.studentName, reason: 'mixed dates (some edited by hand)', dates: insts.map(i => i.dueDate) }); continue; }
-        const anchor = fee.createdAt ? toIST(fee.createdAt) : todayIST();
-        const newInsts = insts.map(i => ({ ...i, dueDate: addMonths(anchor, oldSeries[i.dueDate]) }));
-        const newDue = newInsts[newInsts.length - 1].dueDate;
-        fixed.push({ studentName: fee.studentName, course: fee.course, before: insts.map(i => i.dueDate), after: newInsts.map(i => i.dueDate) });
-        if (apply) await db.collection('fees').updateOne({ id: fee.id }, { $set: { installments: newInsts, dueDate: newDue, updatedAt: new Date().toISOString() } });
+        const created = fee.createdAt ? toIST(fee.createdAt) : todayIST();
+        const isPlaceholder = (dd) => typeof dd === 'string' && dd.startsWith('2025-') && dd < created;
+        if (!insts.some(i => isPlaceholder(i.dueDate))) continue;
+        let prevOrig = null, prevNew = null;
+        const newInsts = insts.map((inst, idx) => {
+          let nd = inst.dueDate;
+          if (isPlaceholder(inst.dueDate)) {
+            if (idx > 0 && inst.dueDate === prevOrig) nd = prevNew;
+            else if (idx === 0 || !prevNew) nd = created;
+            else nd = addMonths(prevNew, 1);
+          }
+          prevOrig = inst.dueDate; prevNew = nd;
+          return { ...inst, dueDate: nd };
+        });
+        fixed.push({ studentName: fee.studentName, before: insts.map(i => i.dueDate), after: newInsts.map(i => i.dueDate) });
+        if (apply) await db.collection('fees').updateOne({ id: fee.id }, { $set: { installments: newInsts, dueDate: newInsts[newInsts.length - 1].dueDate, installmentsBeforeDateFix: insts, updatedAt: new Date().toISOString() } });
       }
-      return ok({ applied: !!apply, totalFees: fees.length, fixedCount: fixed.length, skippedCount: skipped.length, fixed, skipped });
+      return ok({ applied: !!apply, totalFees: fees.length, fixedCount: fixed.length, fixed });
     }
 
     // CREATE EXPENSE (Super Admin only)
