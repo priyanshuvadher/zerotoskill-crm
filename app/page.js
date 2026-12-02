@@ -2907,6 +2907,14 @@ function Faculty({ currentUser }) {
   const load = () => api('/faculty').then(r => setFaculty(r.faculty));
   useEffect(() => { load(); }, []);
   const submit = async () => { if (!form.name || !form.email) return toast.error('Name and email required'); try { await api('/faculty', { method: 'POST', body: JSON.stringify(form) }); notify('Faculty added', form.name); setAddOpen(false); load(); } catch (e) { toast.error(e.message); } };
+  const [editF, setEditF] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', specialization: '', commissionPercent: 0, password: '' });
+  const openEdit = (f) => { setEditF(f); setEditForm({ name: f.name || '', email: f.email || '', phone: f.phone || '', specialization: f.specialization || '', commissionPercent: f.commissionPercent || 0, password: '' }); };
+  const saveEdit = async () => {
+    if (!editForm.name || !editForm.email) return toast.error('Name and email required');
+    try { await api(`/faculty/${editF.id}`, { method: 'PATCH', body: JSON.stringify(editForm) }); notify('Faculty updated', editForm.name); setEditF(null); load(); } catch (e) { toast.error(e.message); }
+  };
+  const specOptions = [...new Set([...courses.map(c => c.name), ...(editForm.specialization ? [editForm.specialization] : [])])];
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -2927,16 +2935,31 @@ function Faculty({ currentUser }) {
           </DialogContent>
         </Dialog>
       </div>
+      <Dialog open={!!editF} onOpenChange={(o) => !o && setEditF(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit Faculty</DialogTitle><DialogDescription>Changes to the name also update their batches and students.</DialogDescription></DialogHeader>
+          <div className="space-y-3">
+            <Field label="Full Name"><Input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} /></Field>
+            <Field label="Email (login)"><Input type="email" value={editForm.email} onChange={e => setEditForm({ ...editForm, email: e.target.value })} /></Field>
+            <Field label="Phone"><Input value={editForm.phone} onChange={e => setEditForm({ ...editForm, phone: e.target.value })} /></Field>
+            <Field label="Specialization"><Select value={editForm.specialization || undefined} onValueChange={v => setEditForm({ ...editForm, specialization: v })}><SelectTrigger><SelectValue placeholder="Select course" /></SelectTrigger><SelectContent>{specOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></Field>
+            <Field label="Commission % per student"><Input type="number" min="0" value={editForm.commissionPercent} onChange={e => setEditForm({ ...editForm, commissionPercent: Number(e.target.value) })} /></Field>
+            <Field label="New Password (leave blank to keep)"><Input value={editForm.password} onChange={e => setEditForm({ ...editForm, password: e.target.value })} placeholder="Leave blank to keep current password" /></Field>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setEditF(null)}>Cancel</Button><Button onClick={saveEdit} className="bg-orange-500 hover:bg-orange-600 text-white">Save changes</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {faculty.map(f => (
           <Card key={f.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition">
             <CardContent className="p-5">
               <div className="flex items-start gap-3">
                 <Avatar className="w-14 h-14"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-lg font-bold">{initials(f.name)}</AvatarFallback></Avatar>
-                <div className="flex-1 min-w-0"><div className="font-bold truncate">{f.name}</div><div className="text-xs text-slate-500 truncate">{f.email}</div><Badge className="mt-2 bg-orange-100 text-orange-800 border-0 text-[10px]">{f.specialization || 'Mentor'}</Badge></div>
+                <div className="flex-1 min-w-0"><div className="font-bold truncate">{f.name}</div><div className="text-xs text-slate-500 truncate">{f.email}</div>{f.phone && <div className="text-xs text-slate-500 truncate">{f.phone}</div>}<Badge className="mt-2 bg-orange-100 text-orange-800 border-0 text-[10px]">{f.specialization || 'Mentor'}</Badge></div>
+                {canManage && <Button size="icon" variant="ghost" onClick={() => openEdit(f)} title="Edit faculty" className="w-9 h-9 bg-[#F2F1EE] hover:bg-[#FFE7DB] flex-shrink-0"><Edit3 className="w-4 h-4" /></Button>}
               </div>
               <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t"><div className="text-center"><div className="flex items-center justify-center gap-1 text-amber-500"><Star className="w-3 h-3 fill-amber-400" /><span className="text-sm font-bold">{f.rating?.toFixed(1) || '5.0'}</span></div><div className="text-[10px] text-slate-500 uppercase">Rating</div></div><div className="text-center"><div className="text-sm font-bold">{f.studentsCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Students</div></div><div className="text-center"><div className="text-sm font-bold">{f.batchesCount || 0}</div><div className="text-[10px] text-slate-500 uppercase">Batches</div></div></div>
-              {f.commissionPercent > 0 && (<div className="mt-3 p-3 rounded-xl bg-gradient-to-r from-emerald-50 to-emerald-100 border border-emerald-200"><div className="flex items-center justify-between text-sm"><div className="flex items-center gap-1.5 text-emerald-700"><Percent className="w-3.5 h-3.5" /><span className="font-semibold">{f.commissionPercent}% commission</span></div><div className="font-bold text-emerald-700">{formatINR(f.commissionEarned || 0)}</div></div></div>)}
+              {f.commissionPercent > 0 && (<div className="mt-3 p-3 rounded-2xl bg-[#E6F4EC]"><div className="flex items-center justify-between text-sm"><div className="flex items-center gap-1.5 text-emerald-700"><Percent className="w-3.5 h-3.5" /><span className="font-semibold">{f.commissionPercent}% commission</span></div><div className="font-bold text-emerald-700">{formatINR(f.commissionEarned || 0)}</div></div></div>)}
             </CardContent>
           </Card>
         ))}

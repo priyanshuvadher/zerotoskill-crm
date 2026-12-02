@@ -1197,6 +1197,32 @@ export async function PATCH(request, { params }) {
       await db.collection('leads').updateOne({ id: p[1] }, { $set: { ...body, updatedAt: new Date().toISOString() } });
       return ok({ success: true });
     }
+    // EDIT FACULTY (name, email, phone, specialization, commission, optional new password)
+    if (p[0] === 'faculty' && p[1]) {
+      if (!can('faculty.manage')) return forbidden();
+      const fac = await db.collection('users').findOne({ id: p[1], role: 'faculty' });
+      if (!fac) return err('Faculty not found', 404);
+      const body = await request.json();
+      const update = { updatedAt: new Date().toISOString() };
+      if (typeof body.name === 'string' && body.name.trim()) update.name = body.name.trim();
+      if (typeof body.email === 'string' && body.email.trim() && body.email.trim() !== fac.email) {
+        const taken = await db.collection('users').findOne({ email: body.email.trim() });
+        if (taken && taken.id !== fac.id) return err('Email already exists');
+        update.email = body.email.trim();
+      }
+      if (body.phone !== undefined) update.phone = String(body.phone || '');
+      if (body.specialization !== undefined) update.specialization = String(body.specialization || '');
+      if (body.commissionPercent !== undefined) update.commissionPercent = Number(body.commissionPercent) || 0;
+      if (body.password) { update.password = await hashPassword(body.password); update.plainPassword = body.password; }
+      await db.collection('users').updateOne({ id: fac.id }, { $set: update });
+      if (update.name && update.name !== fac.name) {
+        await db.collection('batches').updateMany({ facultyId: fac.id }, { $set: { facultyName: update.name } });
+        await db.collection('users').updateMany({ role: 'student', mentorId: fac.id }, { $set: { mentorName: update.name } });
+      }
+      const fresh = await db.collection('users').findOne({ id: fac.id }, { projection: { _id: 0, password: 0 } });
+      if (!ctx.isSuper && fresh) delete fresh.plainPassword;
+      return ok({ faculty: fresh });
+    }
     if (p[0] === 'users' && p[1]) {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
       const body = await request.json();
