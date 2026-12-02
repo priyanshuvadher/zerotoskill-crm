@@ -59,7 +59,13 @@ function safeUser(u, ctx) {
   return rest;
 }
 
-function buildInstallments(total, count, startDate = '2025-06-15') {
+// Today's date (YYYY-MM-DD) in India time, so schedules start from the real current date
+function todayIST() {
+  return new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function buildInstallments(total, count, startDate) {
+  if (!startDate) startDate = todayIST();
   const n = Math.max(1, Math.min(24, Number(count) || 1));
   if (n === 1) return [{ amount: total, dueDate: startDate, paid: false, paidDate: null, label: 'Full Payment' }];
   const per = Math.floor(total / n);
@@ -753,7 +759,7 @@ export async function POST(request, { params }) {
           if (inst.paid) continue;
           if (remaining >= inst.amount) {
             inst.paid = true;
-            inst.paidDate = new Date().toISOString().slice(0, 10);
+            inst.paidDate = todayIST();
             inst.method = mode;
             remaining -= inst.amount;
             const receiptNo = 'ZTS-' + (Date.now() + i).toString().slice(-8);
@@ -769,7 +775,7 @@ export async function POST(request, { params }) {
             });
           } else {
             // Partial payment on this installment: split it into paid + remaining
-            const paidPart = { amount: remaining, dueDate: inst.dueDate, label: inst.label + ' (partial)', paid: true, paidDate: new Date().toISOString().slice(0, 10), method: mode };
+            const paidPart = { amount: remaining, dueDate: inst.dueDate, label: inst.label + ' (partial)', paid: true, paidDate: todayIST(), method: mode };
             const remainingPart = { amount: inst.amount - remaining, dueDate: inst.dueDate, label: inst.label + ' (balance)', paid: false, paidDate: null };
             const receiptNo = 'ZTS-' + (Date.now() + i).toString().slice(-8);
             initialReceipts.push({ receiptNo, amount: paidPart.amount, installmentLabel: paidPart.label });
@@ -808,7 +814,7 @@ export async function POST(request, { params }) {
       if (!fee.installments?.[installmentIndex]) return err('Invalid installment');
       if (fee.installments[installmentIndex].paid) return err('Already paid');
       fee.installments[installmentIndex].paid = true;
-      fee.installments[installmentIndex].paidDate = new Date().toISOString().slice(0, 10);
+      fee.installments[installmentIndex].paidDate = todayIST();
       fee.installments[installmentIndex].method = method;
       const updated = recomputeFee(fee);
       await db.collection('fees').updateOne({ id: feeId }, { $set: { installments: updated.installments, paidAmount: updated.paidAmount, pendingAmount: updated.pendingAmount, status: updated.status } });
@@ -1143,8 +1149,11 @@ export async function PATCH(request, { params }) {
           const total = Number(body.totalAmount || fee.totalAmount);
           const count = Number(body.installmentCount || fee.installmentCount || 3);
           const paidLabels = (fee.installments || []).filter(i => i.paid).map(i => i.label);
-          const insts = buildInstallments(total, count);
-          for (const i of insts) if (paidLabels.includes(i.label)) { i.paid = true; i.paidDate = new Date().toISOString().slice(0,10); }
+          // Keep the schedule anchored to the existing first due date (unless it is the old 2025 placeholder), else today
+          const firstDue = fee.installments?.[0]?.dueDate;
+          const anchor = firstDue && firstDue !== '2025-06-15' ? firstDue : todayIST();
+          const insts = buildInstallments(total, count, anchor);
+          for (const i of insts) if (paidLabels.includes(i.label)) { i.paid = true; i.paidDate = todayIST(); }
           const updated = recomputeFee({ ...fee, totalAmount: total, installmentCount: count, installments: insts });
           await db.collection('fees').updateOne({ id: p[1] }, { $set: { totalAmount: total, installmentCount: count, planType: count === 1 ? 'full' : 'installment', installments: updated.installments, paidAmount: updated.paidAmount, pendingAmount: updated.pendingAmount, status: updated.status } });
           return ok({ success: true });

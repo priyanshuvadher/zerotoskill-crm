@@ -3053,6 +3053,9 @@ function Assignments({ currentUser }) {
 }
 
 // ---------------- FLEXIBLE INSTALLMENT EDITOR ----------------
+// Local (India) calendar date as YYYY-MM-DD — avoids toISOString() shifting to yesterday before 5:30 AM IST
+const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 function FlexibleInstallmentEditor({ value, onChange, allowFullTotal = false, onCollect }) {
   const insts = value.customInstallments || [];
   const total = insts.reduce((a, i) => a + (Number(i.amount) || 0), 0);
@@ -3066,7 +3069,7 @@ function FlexibleInstallmentEditor({ value, onChange, allowFullTotal = false, on
     const list = [];
     for (let i = 0; i < n; i++) {
       const d = new Date(startDate); d.setMonth(d.getMonth() + i);
-      list.push({ amount: i === n - 1 ? last : per, dueDate: d.toISOString().slice(0,10), label: n === 1 ? 'Full Payment' : `Installment ${i+1}` });
+      list.push({ amount: i === n - 1 ? last : per, dueDate: ymdLocal(d), label: n === 1 ? 'Full Payment' : `Installment ${i+1}` });
     }
     onChange({ ...value, useCustom: true, customInstallments: list, installmentCount: n });
   };
@@ -3076,7 +3079,7 @@ function FlexibleInstallmentEditor({ value, onChange, allowFullTotal = false, on
     const last = insts[insts.length - 1];
     const nextDate = last?.dueDate ? new Date(last.dueDate) : new Date();
     nextDate.setMonth(nextDate.getMonth() + 1);
-    onChange({ ...value, useCustom: true, customInstallments: [...insts, { amount: 0, dueDate: nextDate.toISOString().slice(0,10), label: `Installment ${insts.length + 1}` }] });
+    onChange({ ...value, useCustom: true, customInstallments: [...insts, { amount: 0, dueDate: ymdLocal(nextDate), label: `Installment ${insts.length + 1}` }] });
   };
 
   return (
