@@ -83,6 +83,7 @@ function canOpen(user, key) {
     case 'lms': return can(user, 'lms.view');
     case 'assignments': return can(user, 'assignments.view');
     case 'community': return can(user, 'community.view');
+    case 'certificates': return can(user, 'certificates.issue') || can(user, 'certificates.own');
     default: return false;
   }
 }
@@ -749,10 +750,21 @@ function Dashboard({ user, goTo }) {
 
 // ---------------- STUDENT FORM ----------------
 function StudentFormDialog({ open, setOpen, existing, batches, courses, folders, onSaved, currentUser }) {
-  const empty = { firstName: '', lastName: '', dob: '', gender: 'Male', aadhaar: '', email: '', phone: '', address: '', city: '', state: '', pincode: '', parentName: '', parentPhone: '', parentOccupation: '', source: 'Instagram', course: courses[0]?.name || '', batchId: '', installmentCount: 3, folderId: '', password: 'student@123', totalAmount: '' };
+  const empty = { firstName: '', lastName: '', dob: '', gender: 'Male', aadhaar: '', email: '', phone: '', address: '', city: '', state: '', pincode: '', parentName: '', parentPhone: '', parentOccupation: '', source: 'Instagram', course: courses[0]?.name || '', batchId: '', installmentCount: 3, folderId: '', password: 'student@123', totalAmount: '', certificateName: '', pronoun: 'he' };
   const [form, setForm] = useState(empty);
+  const [certTouched, setCertTouched] = useState(false);
+  const [pronounTouched, setPronounTouched] = useState(false);
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
-  useEffect(() => { setForm(existing ? { ...empty, installmentCount: 3, ...existing, password: '' } : { ...empty, course: courses[0]?.name || '' }); }, [existing, open, courses]);
+  const autoCertName = (f) => `${f.firstName || ''} ${f.lastName || ''}`.trim().toUpperCase();
+  const autoPronoun = (g) => (String(g || '').toLowerCase() === 'female' ? 'she' : 'he');
+  const setNamePart = (k, v) => setForm(f => { const n = { ...f, [k]: v }; if (!certTouched) n.certificateName = autoCertName(n); return n; });
+  const setGender = (v) => setForm(f => ({ ...f, gender: v, ...(pronounTouched ? {} : { pronoun: autoPronoun(v) }) }));
+  useEffect(() => {
+    if (existing) {
+      setForm({ ...empty, installmentCount: 3, ...existing, password: '', certificateName: existing.certificateName || autoCertName(existing), pronoun: existing.pronoun || autoPronoun(existing.gender) });
+      setCertTouched(!!existing.certificateName); setPronounTouched(!!existing.pronoun);
+    } else { setForm({ ...empty, course: courses[0]?.name || '' }); setCertTouched(false); setPronounTouched(false); }
+  }, [existing, open, courses]);
   const showFinance = can(currentUser, 'finance.view');
 
   const submit = async () => {
@@ -772,12 +784,27 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
       <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{existing ? 'Edit Student' : 'Add New Student'}</DialogTitle><DialogDescription>Auto-generates fee based on course + installment plan.</DialogDescription></DialogHeader>
         <Section title="Personal Information">
-          <Field label="First Name *"><Input value={form.firstName} onChange={e => set('firstName', e.target.value)} /></Field>
-          <Field label="Last Name *"><Input value={form.lastName} onChange={e => set('lastName', e.target.value)} /></Field>
+          <Field label="First Name *"><Input value={form.firstName} onChange={e => setNamePart('firstName', e.target.value)} /></Field>
+          <Field label="Last Name *"><Input value={form.lastName} onChange={e => setNamePart('lastName', e.target.value)} /></Field>
           <Field label="Date of Birth"><Input type="date" value={form.dob} onChange={e => set('dob', e.target.value)} /></Field>
-          <Field label="Gender"><Select value={form.gender} onValueChange={v => set('gender', v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['Male','Female','Other'].map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent></Select></Field>
+          <Field label="Gender"><Select value={form.gender} onValueChange={setGender}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['Male','Female','Other'].map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Aadhaar Number" full><Input value={form.aadhaar} onChange={e => set('aadhaar', e.target.value)} /></Field>
         </Section>
+        <div className="mt-3 rounded-2xl bg-[#FFF6F1] border border-[#FFE7DB] p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#B53C14] uppercase tracking-widest mb-3"><Award className="w-4 h-4" /> Certificate details</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1.5 sm:col-span-2"><Label className="text-xs">Name on certificate</Label>
+              <Input value={form.certificateName || ''} onChange={e => { setCertTouched(true); set('certificateName', e.target.value.toUpperCase()); }} placeholder="Auto from first + last name" className="font-bold tracking-wide" />
+              <div className="text-[11px] text-slate-500 flex items-center gap-2">{certTouched ? <>Edited manually · <button type="button" className="font-bold text-[#EE5A28]" onClick={() => { setCertTouched(false); set('certificateName', autoCertName(form)); }}>Use full name</button></> : 'Filled automatically from the student name — edit if the spelling should differ.'}</div>
+            </div>
+            <div className="space-y-1.5"><Label className="text-xs">He / She on certificate</Label>
+              <div className="flex gap-1.5 rounded-full bg-white border p-1">
+                {['he', 'she'].map(pr => <button key={pr} type="button" onClick={() => { setPronounTouched(true); set('pronoun', pr); }} className={`flex-1 h-8 rounded-full text-sm font-bold capitalize transition ${form.pronoun === pr ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:bg-slate-100'}`}>{pr}</button>)}
+              </div>
+              <div className="text-[11px] text-slate-500">{pronounTouched ? 'Set manually' : 'Auto from gender'}</div>
+            </div>
+          </div>
+        </div>
         <Section title="Contact Information">
           <Field label="Email *"><Input type="email" value={form.email} onChange={e => set('email', e.target.value)} /></Field>
           <Field label="Mobile Number"><Input value={form.phone} onChange={e => set('phone', e.target.value)} /></Field>
@@ -3749,6 +3776,245 @@ function SettingsPage({ currentUser, onUserUpdate }) {
   );
 }
 
+// ---------------- CERTIFICATES ----------------
+async function downloadCertificatePdf(cert) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
+  const res = await fetch(`${API}/certificates/${cert.id}/pdf`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Download failed'); }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `Zero_To_Skill_Certificate_${String(cert.certificateName || 'Student').trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_A4.pdf`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function certParagraph(pronoun) {
+  const p = pronoun === 'she' ? 'she' : 'he';
+  return [`During the course, ${p} received practical training in digital`, 'marketing, social media, seo, performance marketing, content', `strategy, branding, google ads, meta ads, and ai tools. ${p} has`, 'successfully fulfilled the course requirements and is here by', 'awarded this certificate.'];
+}
+
+function CertificatePreview({ name, pronoun, dim }) {
+  const display = String(name || '').trim().toUpperCase().split(/\s+/).filter(Boolean).join('  ');
+  return (
+    <div className={`relative w-full aspect-[841.89/595.28] rounded-2xl overflow-hidden bg-white shadow-[0_12px_40px_-12px_rgba(23,24,28,0.35)] ${dim ? 'opacity-60 grayscale' : ''}`} style={{ containerType: 'inline-size' }}>
+      <img src="/certificate-preview.jpg" alt="" className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+      <div className="absolute font-extrabold text-[#231F20] whitespace-nowrap leading-none" style={{ left: '8.76%', top: '43.7%', fontSize: '3.15cqw', transform: 'translateY(-0.76em)', letterSpacing: '0.01em' }}>{display || 'STUDENT NAME'}</div>
+      <div className="absolute text-[#231F20] font-medium" style={{ left: '8.86%', top: '69.75%', fontSize: '1.5cqw', lineHeight: '1.96cqw', transform: 'translateY(-1.45cqw)' }}>
+        {certParagraph(pronoun).map((l, i) => <div key={i} className="whitespace-nowrap">{l}</div>)}
+      </div>
+    </div>
+  );
+}
+
+function CertCheck({ okay, label, sub }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${okay ? 'bg-[#E6F4EC] text-[#1F7A50]' : 'bg-[#FDE8E8] text-[#B42318]'}`}>
+      {okay ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}{label}{sub ? <span className="font-semibold opacity-80">· {sub}</span> : null}
+    </span>
+  );
+}
+
+function Certificates({ currentUser }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState('ready');
+  const [q, setQ] = useState('');
+  const [batch, setBatch] = useState('all');
+  const [busy, setBusy] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const load = useCallback(() => { setLoading(true); api('/certificates').then(r => setItems(r.items || [])).catch(e => toast.error(e.message)).finally(() => setLoading(false)); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const issued = items.filter(i => i.certificate);
+  const ready = items.filter(i => !i.certificate && i.eligible);
+  const notEligible = items.filter(i => !i.certificate && !i.eligible);
+  const list = (tab === 'ready' ? ready : tab === 'issued' ? issued : notEligible)
+    .filter(i => batch === 'all' || i.batchName === batch)
+    .filter(i => !q || `${i.name} ${i.certificateName} ${i.email || ''} ${i.batchName}`.toLowerCase().includes(q.toLowerCase()));
+  const batches = [...new Set(items.map(i => i.batchName).filter(Boolean))];
+  const outdated = (it) => it?.certificate && (it.certificate.certificateName !== it.certificateName || it.certificate.pronoun !== it.pronoun);
+
+  const setCompleted = async (it, completed) => {
+    setBusy(it.studentId + 'c');
+    try { await api('/certificates/complete', { method: 'POST', body: JSON.stringify({ studentId: it.studentId, completed }) }); toast.success(completed ? `${it.name}: course marked completed` : `${it.name}: completion removed`); load(); }
+    catch (e) { toast.error(e.message); }
+    setBusy(null);
+  };
+  const issue = async (it, andDownload = true) => {
+    setBusy(it.studentId + 'i');
+    try {
+      const r = await api('/certificates/issue', { method: 'POST', body: JSON.stringify({ studentId: it.studentId }) });
+      notify(it.certificate ? 'Certificate re-issued' : 'Certificate issued', `${r.certificate.certificateName} · ${r.certificate.certificateNo}`);
+      if (andDownload) await downloadCertificatePdf(r.certificate);
+      load();
+    } catch (e) { toast.error(e.message); }
+    setBusy(null);
+  };
+  const download = async (it) => {
+    setBusy(it.studentId + 'd');
+    try { await downloadCertificatePdf(it.certificate); } catch (e) { toast.error(e.message); }
+    setBusy(null);
+  };
+  const downloadAll = async () => {
+    const targets = list.filter(i => i.certificate);
+    if (!targets.length) return;
+    setBusy('all');
+    for (const it of targets) { try { await downloadCertificatePdf(it.certificate); await new Promise(r => setTimeout(r, 400)); } catch (e) { toast.error(`${it.name}: ${e.message}`); } }
+    setBusy(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">Certificates</h1>
+          <p className="text-slate-500 mt-1">Issued only when the offline course is completed and all fees are paid · A4 PDF ready for framing</p>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <div className="relative"><Search className="w-4 h-4 absolute left-3.5 top-3 text-slate-400" /><Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search student…" className="pl-10 w-56" /></div>
+          <Select value={batch} onValueChange={setBatch}><SelectTrigger className="w-56"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All batches</SelectItem>{batches.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent></Select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { k: 'ready', label: 'Ready to issue', val: ready.length, tone: 'bg-[#FFE7DB] text-[#B53C14]', icon: Award },
+          { k: 'issued', label: 'Issued', val: issued.length, tone: 'bg-[#E6F4EC] text-[#1F7A50]', icon: CheckCircle2 },
+          { k: 'pending', label: 'Not eligible yet', val: notEligible.length, tone: 'bg-[#F2F1EE] text-[#55565C]', icon: Lock },
+          { k: 'fees', label: 'Completed · fees pending', val: items.filter(i => i.courseCompleted && !i.feesPaid).length, tone: 'bg-[#FDE8E8] text-[#B42318]', icon: IndianRupee },
+        ].map(c => (
+          <button key={c.k} onClick={() => setTab(c.k === 'fees' ? 'pending' : c.k)} className={`text-left rounded-3xl bg-white p-5 transition border-2 ${tab === c.k ? 'border-[#17181C]' : 'border-transparent hover:-translate-y-0.5'}`}>
+            <span className={`w-10 h-10 rounded-2xl flex items-center justify-center ${c.tone}`}><c.icon className="w-5 h-5" /></span>
+            <div className="mt-4 text-3xl font-extrabold tracking-tight">{c.val}</div>
+            <div className="text-xs font-bold text-slate-500 mt-0.5">{c.label}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-[28px] bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6 border-b border-[#F2F1EE]">
+          <div className="inline-flex flex-wrap rounded-full bg-[#F2F1EE] p-1">
+            {[['ready', `Ready to issue (${ready.length})`], ['issued', `Issued (${issued.length})`], ['pending', `Not eligible (${notEligible.length})`]].map(([k, l]) => (
+              <button key={k} onClick={() => setTab(k)} className={`px-4 h-9 rounded-full text-sm font-bold transition ${tab === k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}>{l}</button>
+            ))}
+          </div>
+          {tab === 'issued' && list.length > 0 && <Button variant="outline" disabled={busy === 'all'} onClick={downloadAll}><Download className="w-4 h-4" /> {busy === 'all' ? 'Downloading…' : `Download all (${list.length})`}</Button>}
+        </div>
+
+        {loading ? <div className="p-10 text-center text-slate-400 text-sm">Loading certificates…</div> : list.length === 0 ? (
+          <div className="p-12 text-center">
+            <Award className="w-10 h-10 mx-auto text-slate-300" />
+            <div className="mt-3 font-extrabold">{tab === 'ready' ? 'No one is ready yet' : tab === 'issued' ? 'No certificates issued yet' : 'Everyone is eligible'}</div>
+            <div className="text-sm text-slate-500 mt-1">{tab === 'ready' ? 'Students appear here once their course is marked completed and all fees are paid.' : tab === 'issued' ? 'Issued certificates appear here with an A4 PDF download.' : 'Nice — no students are blocked.'}</div>
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F2F1EE]">
+            {list.map(it => (
+              <div key={it.studentId} className="p-4 md:px-6 flex flex-col lg:flex-row lg:items-center gap-4">
+                <div className="flex items-center gap-3 min-w-0 lg:w-[26%]">
+                  <div className="w-11 h-11 rounded-full bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center text-xs font-extrabold flex-shrink-0">{initials(it.name)}</div>
+                  <div className="min-w-0">
+                    <div className="font-bold truncate">{it.name}</div>
+                    <div className="text-xs text-slate-500 truncate">{it.batchName || 'No batch'} · {it.course}</div>
+                  </div>
+                </div>
+                <div className="lg:w-[20%] min-w-0">
+                  <div className="text-[10px] font-extrabold tracking-[0.14em] text-slate-400">ON CERTIFICATE</div>
+                  <div className="font-extrabold tracking-wide truncate">{it.certificateName}</div>
+                  <div className="text-xs text-slate-500">Pronoun: <span className="font-bold capitalize text-[#17181C]">{it.pronoun}</span></div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 lg:flex-1">
+                  <CertCheck okay={it.courseCompleted} label={it.courseCompleted ? 'Course completed' : 'Course not completed'} />
+                  <CertCheck okay={it.feesPaid} label={it.feesPaid ? 'Fees fully paid' : 'Fees pending'} sub={!it.feesPaid ? (it.totalFee > 0 ? formatINR(it.pending) : 'no fee plan') : null} />
+                  {it.certificate && <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold bg-[#17181C] text-white"><Award className="w-3.5 h-3.5" />{it.certificate.certificateNo} · {String(it.certificate.issuedAt).slice(0, 10)}</span>}
+                  {outdated(it) && <span className="inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold bg-[#FFF3C4] text-[#7A5A00]">Name changed · re-issue</span>}
+                </div>
+                <div className="flex flex-wrap gap-2 lg:justify-end">
+                  {!it.certificate && (
+                    it.courseCompleted
+                      ? <Button size="sm" variant="ghost" disabled={busy === it.studentId + 'c'} onClick={() => setCompleted(it, false)} className="text-slate-500"><RotateCcw className="w-3.5 h-3.5" /> Undo</Button>
+                      : <Button size="sm" variant="outline" disabled={busy === it.studentId + 'c'} onClick={() => setCompleted(it, true)}><CheckCircle2 className="w-3.5 h-3.5" /> Mark course completed</Button>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => setPreview(it)}><Eye className="w-3.5 h-3.5" /> Preview</Button>
+                  {!it.certificate && <Button size="sm" disabled={!it.eligible || busy === it.studentId + 'i'} onClick={() => issue(it)} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white" title={it.eligible ? '' : 'Needs course completed + all fees paid'}><Award className="w-3.5 h-3.5" /> {busy === it.studentId + 'i' ? 'Issuing…' : 'Issue & download A4 PDF'}</Button>}
+                  {it.certificate && <Button size="sm" disabled={busy === it.studentId + 'd'} onClick={() => download(it)} className="bg-[#17181C] text-white"><Download className="w-3.5 h-3.5" /> {busy === it.studentId + 'd' ? 'Preparing…' : 'Download A4 PDF'}</Button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader><DialogTitle>{preview?.certificate ? 'Issued certificate' : 'Certificate preview'}</DialogTitle><DialogDescription>{preview?.certificate ? `${preview.certificate.certificateNo} · issued by ${preview.certificate.issuedByName || '—'}` : 'This is how the certificate will look. Name and he/she come from the student profile (edit under Students).'}</DialogDescription></DialogHeader>
+          {preview && <CertificatePreview name={preview.certificate?.certificateName || preview.certificateName} pronoun={preview.certificate?.pronoun || preview.pronoun} />}
+          {outdated(preview) && <div className="rounded-2xl bg-[#FFF3C4] text-[#7A5A00] text-sm font-semibold p-3">The student profile now says <b>{preview.certificateName}</b> ({preview.pronoun}). Re-issue to update the certificate.</div>}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPreview(null)}>Close</Button>
+            {outdated(preview) && <Button variant="outline" onClick={async () => { await issue(preview, false); setPreview(null); }}><RotateCcw className="w-4 h-4" /> Re-issue</Button>}
+            {preview?.certificate && <Button onClick={() => download(preview)} className="bg-[#17181C] text-white"><Download className="w-4 h-4" /> Download A4 PDF</Button>}
+            {preview && !preview.certificate && preview.eligible && <Button onClick={async () => { await issue(preview); setPreview(null); }} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Award className="w-4 h-4" /> Issue & download</Button>}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function MyCertificate() {
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api('/certificates/my').then(r => setSt(r.status)).catch(e => toast.error(e.message)); }, []);
+  if (!st) return <div className="py-24 text-center text-slate-400 text-sm">Loading your certificate…</div>;
+  const cert = st.certificate;
+  const steps = [
+    { ok: st.courseCompleted, label: 'Complete the offline course', sub: st.courseCompleted ? 'Marked completed by your institute' : 'Your institute marks this when you finish the course' },
+    { ok: st.feesPaid, label: 'Pay all fees', sub: st.feesPaid ? 'All installments paid' : (st.totalFee ? `${formatINR(st.pending)} still pending` : 'No fee plan found yet') },
+    { ok: !!cert, label: 'Certificate issued', sub: cert ? `Issued on ${String(cert.issuedAt).slice(0, 10)}` : 'Admin or counselor issues it once both steps are done' },
+  ];
+  const download = async () => { setBusy(true); try { await downloadCertificatePdf(cert); } catch (e) { toast.error(e.message); } setBusy(false); };
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">My Certificate</h1>
+        <p className="text-slate-500 mt-1">{st.course || 'Your course'}{st.batchName ? ` · ${st.batchName}` : ''}</p>
+      </div>
+      <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
+        <div className="xl:col-span-3 rounded-[28px] bg-white p-5 md:p-6">
+          <div className="relative">
+            <CertificatePreview name={cert?.certificateName || st.certificateName} pronoun={cert?.pronoun || st.pronoun} dim={!cert} />
+            {!cert && <div className="absolute inset-0 flex items-center justify-center"><span className="flex items-center gap-2 rounded-full bg-[#17181C] text-white text-sm font-extrabold px-5 py-3 shadow-xl"><Lock className="w-4 h-4" /> Locked until issued</span></div>}
+          </div>
+          {cert && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <div><div className="text-[10px] font-extrabold tracking-[0.14em] text-slate-400">CERTIFICATE NO.</div><div className="font-extrabold">{cert.certificateNo}</div></div>
+              <Button onClick={download} disabled={busy} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white h-11 px-6"><Download className="w-4 h-4" /> {busy ? 'Preparing…' : 'Download A4 PDF'}</Button>
+            </div>
+          )}
+        </div>
+        <div className="xl:col-span-2 space-y-4">
+          <div className={`rounded-[28px] p-6 ${cert ? 'bg-[#17181C] text-white' : 'bg-white'}`}>
+            <div className={`text-[11px] font-extrabold tracking-[0.18em] ${cert ? 'text-[#FF9A73]' : 'text-slate-400'}`}>{cert ? 'CONGRATULATIONS' : 'HOW TO UNLOCK'}</div>
+            <div className="text-xl font-extrabold tracking-tight mt-1.5">{cert ? `Well done, ${String(st.name || '').split(' ')[0]}! Your certificate is ready.` : 'Two steps to your certificate'}</div>
+            <div className={`text-sm mt-1.5 ${cert ? 'text-[#A9AAB1]' : 'text-slate-500'}`}>{cert ? 'Download the high-quality A4 PDF — perfect for printing and framing.' : 'Certificates are issued only after the offline course is completed and every fee is paid.'}</div>
+          </div>
+          <div className="rounded-[28px] bg-white p-6 space-y-4">
+            {steps.map((x, i) => (
+              <div key={i} className="flex gap-3">
+                <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${x.ok ? 'bg-[#1F8A5B] text-white' : 'bg-[#F2F1EE] text-slate-400'}`}>{x.ok ? <CheckCircle2 className="w-4 h-4" /> : <span className="text-sm font-extrabold">{i + 1}</span>}</span>
+                <div><div className={`font-bold ${x.ok ? '' : 'text-slate-700'}`}>{x.label}</div><div className="text-xs text-slate-500 mt-0.5">{x.sub}</div></div>
+              </div>
+            ))}
+            <div className="pt-3 border-t border-[#F2F1EE] text-xs text-slate-500">Name on certificate: <b className="text-[#17181C] tracking-wide">{st.certificateName}</b>. Spelling wrong? Ask your counselor to update it.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ---------------- APP ----------------
 function App() {
   const [user, setUser] = useState(null);
@@ -3768,7 +4034,7 @@ function App() {
 
   useEffect(() => {
     if (user && !canOpen(user, active)) {
-      const first = ['dashboard', 'admissions', 'students', 'fees', 'batches', 'lms', 'assignments', 'community', 'settings'].find(k => canOpen(user, k));
+      const first = ['dashboard', 'admissions', 'students', 'fees', 'batches', 'lms', 'assignments', 'certificates', 'community', 'settings'].find(k => canOpen(user, k));
       if (first) setActive(first);
     }
   }, [user]);
@@ -3802,6 +4068,7 @@ function App() {
             {active === 'users' && <UserManagement currentUser={user} />}
             {active === 'roles' && <RolesPermissions />}
             {active === 'community' && <Community currentUser={user} />}
+            {active === 'certificates' && (can(user, 'certificates.issue') ? <Certificates currentUser={user} /> : <MyCertificate />)}
             {active === 'settings' && <SettingsPage currentUser={user} onUserUpdate={setUser} />}
             </>}
           </div>

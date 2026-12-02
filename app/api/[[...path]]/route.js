@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
+import { renderCertificate } from '@/lib/certificate/render';
 import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
 const ok = (data, status = 200) => NextResponse.json(data, { status });
@@ -25,6 +26,30 @@ async function currentUser(request) {
   const db = await getDb();
   return db.collection('users').findOne({ id: t.id });
 }
+
+
+// ---------------- CERTIFICATES ----------------
+// A student is eligible when the offline course is marked completed AND every fee is fully paid.
+const defaultCertName = (u) => String(u?.certificateName || u?.name || `${u?.firstName || ''} ${u?.lastName || ''}`).trim().toUpperCase();
+const defaultPronoun = (u) => (u?.pronoun === 'she' || u?.pronoun === 'he') ? u.pronoun : (String(u?.gender || '').toLowerCase() === 'female' ? 'she' : 'he');
+async function certStatus(db, student) {
+  const fees = await db.collection('fees').find({ studentId: student.id }).toArray();
+  const totalFee = fees.reduce((a, f) => a + (Number(f.totalAmount) || 0), 0);
+  const paid = fees.reduce((a, f) => a + (Number(f.paidAmount) || 0), 0);
+  const pending = fees.reduce((a, f) => a + (Number(f.pendingAmount) || 0), 0);
+  const feesPaid = fees.length > 0 && pending <= 0;
+  const courseCompleted = !!student.courseCompleted;
+  const cert = await db.collection('certificates').findOne({ studentId: student.id }, { projection: { _id: 0 } });
+  return {
+    studentId: student.id, name: student.name, email: student.email, phone: student.phone, gender: student.gender || '',
+    certificateName: defaultCertName(student), pronoun: defaultPronoun(student),
+    course: student.course || '', batchId: student.batchId || null, batchName: student.batchName || '',
+    courseCompleted, completedAt: student.completedAt || null,
+    totalFee, paid, pending, feesPaid, eligible: courseCompleted && feesPaid,
+    certificate: cert || null,
+  };
+}
+const certFileName = (name) => `Zero_To_Skill_Certificate_${String(name || 'Student').trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_A4.pdf`;
 
 // ---------------- PERMISSIONS ----------------
 const forbidden = () => err('Forbidden — you do not have permission for this', 403);
@@ -157,6 +182,35 @@ export async function GET(request, { params }) {
     if (route === 'auth/me') {
       const user = await db.collection('users').findOne({ id: ctx.me.id }, { projection: { password: 0, _id: 0 } });
       return ok({ user: { ...user, permissions: ctx.perms } });
+    }
+
+
+    // CERTIFICATES
+    if (route === 'certificates') {
+      if (!can('certificates.issue')) return forbidden();
+      const filter = { role: 'student' };
+      if (ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
+      const students = await db.collection('users').find(filter, { projection: { _id: 0, password: 0, plainPassword: 0 } }).sort({ createdAt: -1 }).toArray();
+      const items = [];
+      for (const st of students) items.push(await certStatus(db, st));
+      return ok({ items });
+    }
+    if (route === 'certificates/my') {
+      if (!can('certificates.own')) return forbidden();
+      const me = await db.collection('users').findOne({ id: ctx.me.id });
+      return ok({ status: await certStatus(db, me) });
+    }
+    if (p[0] === 'certificates' && p[1] && p[2] === 'pdf') {
+      const cert = await db.collection('certificates').findOne({ id: p[1] });
+      if (!cert) return err('Certificate not found', 404);
+      const own = cert.studentId === ctx.me.id && can('certificates.own');
+      if (!own) {
+        if (!can('certificates.issue')) return forbidden();
+        const st = await db.collection('users').findOne({ id: cert.studentId });
+        if (ctx.limitBatches && !ctx.inScope(st?.batchId)) return forbidden();
+      }
+      const bytes = await renderCertificate({ name: cert.certificateName, pronoun: cert.pronoun, title: `Zero to Skill Certificate - ${cert.certificateName}` });
+      return new NextResponse(bytes, { status: 200, headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${certFileName(cert.certificateName)}"`, 'Cache-Control': 'no-store' } });
     }
 
     // ROLES & PERMISSIONS (Super Admin only)
@@ -661,6 +715,46 @@ export async function POST(request, { params }) {
       return ok({ lead: safe });
     }
 
+
+    // CERTIFICATES: mark offline course completed / not completed
+    if (route === 'certificates/complete') {
+      if (!can('certificates.issue')) return forbidden();
+      const { studentId, completed = true } = await request.json();
+      const st = await db.collection('users').findOne({ id: studentId, role: 'student' });
+      if (!st) return err('Student not found', 404);
+      if (ctx.limitBatches && !ctx.inScope(st.batchId)) return forbidden();
+      await db.collection('users').updateOne({ id: studentId }, { $set: { courseCompleted: !!completed, completedAt: completed ? new Date().toISOString() : null, completedBy: completed ? ctx.me.name : null } });
+      const fresh = await db.collection('users').findOne({ id: studentId });
+      return ok({ status: await certStatus(db, fresh) });
+    }
+
+    // CERTIFICATES: issue (or re-issue with the latest name / pronoun)
+    if (route === 'certificates/issue') {
+      if (!can('certificates.issue')) return forbidden();
+      const { studentId } = await request.json();
+      const st = await db.collection('users').findOne({ id: studentId, role: 'student' });
+      if (!st) return err('Student not found', 404);
+      if (ctx.limitBatches && !ctx.inScope(st.batchId)) return forbidden();
+      const status = await certStatus(db, st);
+      if (!status.courseCompleted) return err('Mark the course as completed first');
+      if (!status.feesPaid) return err('All fees must be fully paid before issuing the certificate');
+      const now = new Date().toISOString();
+      const existing = await db.collection('certificates').findOne({ studentId });
+      if (existing) {
+        await db.collection('certificates').updateOne({ id: existing.id }, { $set: { certificateName: status.certificateName, pronoun: status.pronoun, course: status.course, batchName: status.batchName, updatedAt: now, updatedBy: ctx.me.name } });
+      } else {
+        const count = await db.collection('certificates').countDocuments({});
+        await db.collection('certificates').insertOne({
+          id: uuidv4(), certificateNo: `ZTS-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`,
+          studentId, studentName: st.name, certificateName: status.certificateName, pronoun: status.pronoun,
+          course: status.course, batchId: st.batchId || null, batchName: status.batchName,
+          issuedAt: now, issuedBy: ctx.me.id, issuedByName: ctx.me.name, issuedByRole: ctx.me.role,
+        });
+      }
+      const cert = await db.collection('certificates').findOne({ studentId }, { projection: { _id: 0 } });
+      return ok({ certificate: cert });
+    }
+
     if (route === 'students') {
       if (!can('students.manage')) return forbidden();
       const body = await request.json();
@@ -679,6 +773,8 @@ export async function POST(request, { params }) {
         batchId: batch?.id || null, batchName: batch?.name || null,
         mentorId: batch?.facultyId || null, mentorName: batch?.facultyName || null,
         folderId: folderId || null,
+        certificateName: String(body.certificateName || `${firstName} ${lastName}`).trim().toUpperCase(),
+        pronoun: body.pronoun === 'she' || body.pronoun === 'he' ? body.pronoun : (String(gender || '').toLowerCase() === 'female' ? 'she' : 'he'),
         enrollmentDate: now, xp: 0, avatar: '', createdAt: now,
       };
       await db.collection('users').insertOne(user);
