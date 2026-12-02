@@ -1,5 +1,7 @@
 const nextConfig = {
   output: 'standalone',
+  // Certificate template + fonts are read from disk by the API route
+  outputFileTracingIncludes: { '/api/[[...path]]': ['./lib/certificate/**/*'] },
   images: {
     unoptimized: true,
     remotePatterns: [
