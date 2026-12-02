@@ -1744,7 +1744,6 @@ function ReceiptView({ receipt, onClose }) {
             <div><div className="text-slate-500 text-xs">For</div><div className="font-semibold">{receipt.installmentLabel}</div></div>
             <div><div className="text-slate-500 text-xs">Method</div><div className="font-semibold uppercase">{receipt.method}</div></div>
           </div>
-          {receipt.note && <div className="text-sm"><div className="text-slate-500 text-xs">Note</div><div className="font-medium whitespace-pre-wrap break-words">{receipt.note}</div></div>}
           <div className="p-4 rounded-xl bg-orange-50 border border-orange-200"><div className="text-xs text-slate-600">Amount Paid</div><div className="text-3xl font-black text-orange-600">{formatINR(receipt.amount)}</div></div>
           <div className="text-center text-xs text-slate-400 pt-4 border-t">This is a system-generated receipt. Thank you!</div>
         </div>
