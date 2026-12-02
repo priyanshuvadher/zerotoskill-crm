@@ -280,55 +280,75 @@ function LoginScreen({ onLogin }) {
 
 // ---------------- SIDEBAR ----------------
 function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, setCollapsed }) {
-  const items = [
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { key: 'admissions', label: 'Admission CRM', icon: UserPlus },
-    { key: 'students', label: 'Students', icon: GraduationCap },
-    { key: 'fees', label: 'Fees & Finance', icon: IndianRupee },
-    { key: 'payments', label: 'Payment History', icon: Wallet },
-    { key: 'faculty', label: 'Faculty', icon: Users },
-    { key: 'batches', label: 'Batches', icon: BookOpen },
-    { key: 'courses', label: 'Courses', icon: Library },
-    { key: 'lms', label: 'LMS', icon: PlayCircle },
-    { key: 'assignments', label: 'Assignments', icon: ClipboardList },
-    { key: 'users', label: 'User Management', icon: UserCog },
-    { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
-    { key: 'community', label: 'Community', icon: MessageSquare },
-    { key: 'settings', label: 'Settings', icon: Settings },
-  ].filter(i => canOpen(user, i.key));
-
-  const width = collapsed ? 'w-16' : 'w-64';
+  const groups = [
+    { head: 'Overview', items: [
+      { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    ] },
+    { head: 'Growth', items: [
+      { key: 'admissions', label: 'Admission CRM', icon: UserPlus },
+      { key: 'students', label: 'Students', icon: GraduationCap },
+    ] },
+    { head: 'Money', items: [
+      { key: 'fees', label: user.role === 'student' ? 'My Fees' : 'Fees & Finance', icon: IndianRupee },
+      { key: 'payments', label: 'Payment History', icon: Wallet },
+    ] },
+    { head: 'Academics', items: [
+      { key: 'faculty', label: 'Faculty', icon: Users },
+      { key: 'batches', label: 'Batches', icon: BookOpen },
+      { key: 'courses', label: 'Courses', icon: Library },
+      { key: 'lms', label: user.role === 'student' ? 'My Courses' : 'LMS', icon: PlayCircle },
+      { key: 'assignments', label: 'Assignments', icon: ClipboardList },
+      { key: 'certificates', label: user.role === 'student' ? 'My Certificate' : 'Certificates', icon: Award },
+    ] },
+    { head: 'Admin', items: [
+      { key: 'users', label: 'User Management', icon: UserCog },
+      { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
+      { key: 'community', label: 'Community', icon: MessageSquare },
+      { key: 'settings', label: 'Settings', icon: Settings },
+    ] },
+  ].map(g => ({ ...g, items: g.items.filter(i => canOpen(user, i.key)) })).filter(g => g.items.length);
+  const showHeads = groups.reduce((a, g) => a + g.items.length, 0) > 7;
+  const width = collapsed ? 'lg:w-[84px]' : 'lg:w-[264px]';
+  const avatarBg = { super_admin: 'bg-[#FFD9C8]', faculty: 'bg-[#D6F5E3]', counselor: 'bg-[#E5DEFF]', sales_manager: 'bg-[#FFF3C4]', academic_manager: 'bg-[#DCEBFF]', student: 'bg-[#FFE7DB]' }[user.role] || 'bg-[#FFE7DB]';
 
   return (
     <>
-      {open && <div className="lg:hidden fixed inset-0 bg-black/40 z-30" onClick={() => setOpen(false)} />}
-      <aside className={`fixed lg:sticky top-0 z-40 h-screen ${width} bg-slate-950 text-slate-300 transition-all duration-300 flex flex-col ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className={`p-4 border-b border-slate-800 flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center flex-shrink-0"><Image src="/logo.png" alt="ZTS" width={36} height={36} className="w-full h-full object-contain" /></div>
-            {!collapsed && (<div className="min-w-0"><div className="font-bold text-white text-sm leading-tight">Zero to Skill</div><div className="text-[10px] text-orange-400 uppercase tracking-widest">CRM Platform</div></div>)}
+      {open && <div className="lg:hidden fixed inset-0 bg-[#17181C]/40 z-30" onClick={() => setOpen(false)} />}
+      <aside className={`fixed lg:sticky top-0 lg:top-4 z-40 h-screen lg:h-[calc(100vh-2rem)] w-[272px] ${width} lg:ml-4 flex-shrink-0 transition-all duration-300 ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className="h-full bg-white lg:rounded-[28px] border-r lg:border border-black/[0.04] flex flex-col py-5 px-3 text-[#17181C]">
+          <div className={`flex items-center ${collapsed ? 'lg:justify-center' : 'justify-between'} px-2`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center flex-shrink-0 overflow-hidden ring-1 ring-black/5"><Image src="/logo.png" alt="Zero to Skill" width={40} height={40} className="w-full h-full object-contain" /></div>
+              {!collapsed && (<div className="min-w-0 leading-tight"><div className="font-extrabold text-[15px] tracking-tight">Zero to Skill</div><div className="text-[11px] font-semibold text-[#8B8C93] truncate">{ROLE_META[user.role]?.label} workspace</div></div>)}
+            </div>
+            <button className="lg:hidden w-9 h-9 rounded-xl bg-[#F2F1EE] flex items-center justify-center" onClick={() => setOpen(false)} aria-label="Close menu"><X className="w-4 h-4" /></button>
           </div>
-          {!collapsed && <button className="lg:hidden text-slate-400" onClick={() => setOpen(false)}><X className="w-5 h-5" /></button>}
-        </div>
 
-        <button onClick={() => setCollapsed(c => !c)} className="hidden lg:flex items-center justify-center mx-3 mt-3 mb-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 text-xs">
-          {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <><PanelLeftClose className="w-3.5 h-3.5 mr-1" /> Collapse</>}
-        </button>
+          <nav className="mt-4 flex-1 overflow-y-auto zts-scroll -mx-1 px-1" aria-label="Main">
+            {groups.map(g => (
+              <div key={g.head} className="mb-1">
+                {showHeads && !collapsed && <div className="text-[10px] font-extrabold tracking-[0.16em] uppercase text-[#A3A4AA] px-3.5 pt-3 pb-1.5">{g.head}</div>}
+                {showHeads && collapsed && <div className="hidden lg:block h-px bg-[#F2F1EE] mx-3 my-2" />}
+                <div className="space-y-0.5">
+                  {g.items.map(({ key, label, icon: Icon }) => (
+                    <button key={key} onClick={() => { setActive(key); setOpen(false); }} title={collapsed ? label : ''}
+                      className={`w-full flex items-center gap-3 ${collapsed ? 'lg:justify-center lg:px-0' : ''} px-3.5 py-2.5 rounded-[14px] text-sm font-bold transition ${active === key ? 'bg-[#17181C] text-white' : 'text-[#6E6F76] hover:bg-[#F2F1EE] hover:text-[#17181C]'}`}>
+                      <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={1.9} /><span className={`flex-1 text-left truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
 
-        <nav className="p-2 space-y-1 flex-1 overflow-y-auto">
-          {items.map(({ key, label, icon: Icon }) => (
-            <button key={key} onClick={() => { setActive(key); setOpen(false); }}
-              title={collapsed ? label : ''}
-              className={`w-full flex items-center gap-3 ${collapsed ? 'justify-center px-2' : 'px-4'} py-2.5 rounded-full text-sm font-medium transition ${active === key ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
-              <Icon className="w-4 h-4 flex-shrink-0" />{!collapsed && label}
-            </button>
-          ))}
-        </nav>
+          <button onClick={() => setCollapsed(c => !c)} className={`hidden lg:flex items-center gap-2 ${collapsed ? 'justify-center' : 'px-3.5'} py-2 mt-2 rounded-[14px] text-xs font-bold text-[#8B8C93] hover:bg-[#F2F1EE] hover:text-[#17181C]`}>
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <><PanelLeftClose className="w-4 h-4" /> Collapse menu</>}
+          </button>
 
-        <div className="p-2 border-t border-slate-800">
-          <div className={`flex items-center gap-2 px-2 py-2 ${collapsed ? 'justify-center' : ''}`}>
-            <Avatar className="flex-shrink-0"><AvatarFallback className="bg-orange-500 text-white text-sm font-bold">{initials(user.name)}</AvatarFallback></Avatar>
-            {!collapsed && (<><div className="flex-1 min-w-0"><div className="font-semibold text-sm text-white truncate">{user.name}</div><div className="text-xs text-slate-400 truncate">{ROLE_META[user.role]?.label}</div></div><button onClick={onLogout} className="p-2 rounded-md hover:bg-slate-800"><LogOut className="w-4 h-4" /></button></>)}
+          <div className={`mt-2 pt-3 border-t border-[#F2F1EE] flex items-center gap-2.5 px-1.5 ${collapsed ? 'lg:flex-col' : ''}`}>
+            <div className={`w-10 h-10 rounded-full ${avatarBg} flex items-center justify-center text-xs font-extrabold flex-shrink-0`}>{initials(user.name)}</div>
+            <div className={`flex-1 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}><div className="font-bold text-sm truncate">{user.name}</div><div className="text-xs text-[#8B8C93] truncate">{ROLE_META[user.role]?.label}</div></div>
+            <button onClick={onLogout} aria-label="Log out" title="Log out" className="w-9 h-9 rounded-xl bg-[#F2F1EE] hover:bg-[#FFE7DB] flex items-center justify-center flex-shrink-0"><LogOut className="w-4 h-4" /></button>
           </div>
         </div>
       </aside>
@@ -3741,20 +3761,20 @@ function App() {
     }
   }, [user]);
   const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard'); };
-  if (booting) return <div className="min-h-screen flex items-center justify-center text-slate-500">Loading...</div>;
+  if (booting) return <div className="min-h-screen flex items-center justify-center bg-[#F2F1EE]"><div className="flex items-center gap-3 text-sm font-bold text-[#6E6F76]"><span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse" />Loading Zero to Skill…</div></div>;
   if (!user) return <LoginScreen onLogin={setUser} />;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#F2F1EE] text-[#17181C]">
       <div className="flex">
         <Sidebar user={user} active={active} setActive={setActive} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} collapsed={collapsed} setCollapsed={setCollapsed} />
         <main className="flex-1 min-w-0">
-          <header className="lg:hidden sticky top-0 z-20 bg-white border-b px-4 py-3 flex items-center justify-between">
-            <button onClick={() => setSidebarOpen(true)}><Menu className="w-5 h-5" /></button>
-            <div className="font-bold">Zero to Skill</div>
-            <div className="w-5" />
+          <header className="lg:hidden sticky top-0 z-20 bg-[#F2F1EE]/90 backdrop-blur px-4 py-3 flex items-center justify-between">
+            <button onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="w-10 h-10 rounded-xl bg-white flex items-center justify-center"><Menu className="w-5 h-5" /></button>
+            <div className="flex items-center gap-2 font-extrabold tracking-tight"><Image src="/logo.png" alt="" width={28} height={28} className="rounded-lg" />Zero to Skill</div>
+            <div className="w-10" />
           </header>
-          <div className="p-4 md:p-6 lg:p-8">
+          <div className="p-4 md:p-6 lg:p-8 lg:pl-6 max-w-[1500px]">
             {!canOpen(user, active) && <div className="text-center py-24 text-slate-500"><Lock className="w-10 h-10 mx-auto mb-3 text-slate-300" />You do not have access to this section.</div>}
             {canOpen(user, active) && <>
             {active === 'dashboard' && <Dashboard user={user} goTo={setActive} />}
