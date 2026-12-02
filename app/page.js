@@ -28,7 +28,7 @@ import {
   Receipt, Printer, HelpCircle, ThumbsUp, Flame, Award, UserCog,
   ChevronLeft, PanelLeftClose, PanelLeftOpen, Layers, Video, FileText,
   PlayCircle, ClipboardList, Upload, Zap, Percent, FolderPlus, Library,
-  TrendingDown, PiggyBank, Tag, Building2, MapPin, Lock, RotateCcw,
+  TrendingDown, PiggyBank, Tag, Building2, MapPin, Lock, RotateCcw, ArrowRight,
 } from 'lucide-react';
 
 const API = '/api';
@@ -107,13 +107,28 @@ function openWhatsApp(phone, message) {
 }
 
 // ---------------- LOGIN ----------------
+const ZTS_SKILLS = ['Meta Ads', 'Google Ads', 'SEO', 'Content Creation', 'Social Media', 'Branding', 'Copywriting', 'Analytics', 'Video Editing', 'Lead Generation', 'Canva', 'AI Tools'];
+
 function LoginScreen({ onLogin }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [level, setLevel] = useState(0);
 
   useEffect(() => { api('/seed').catch(() => {}); }, []);
+
+  // "Zero to Skill" level-up counter: 0 -> 100
+  useEffect(() => {
+    let raf; const start = performance.now(); const dur = 2200;
+    const tick = (t) => {
+      const p = Math.min(1, (t - start) / dur);
+      setLevel(Math.round(100 * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    const id = setTimeout(() => { raf = requestAnimationFrame(tick); }, 400);
+    return () => { clearTimeout(id); cancelAnimationFrame(raf); };
+  }, []);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -128,32 +143,136 @@ function LoginScreen({ onLogin }) {
     setLoading(false);
   };
 
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const field = 'h-14 w-full rounded-2xl border-2 border-slate-900 bg-white pl-12 pr-4 text-base font-medium text-slate-900 placeholder:text-slate-400 shadow-[4px_4px_0_#0f172a] outline-none transition-all focus:-translate-x-0.5 focus:-translate-y-0.5 focus:shadow-[6px_6px_0_#F15A24]';
+  const rank = level < 25 ? 'Beginner' : level < 60 ? 'Learner' : level < 100 ? 'Practitioner' : 'Skilled';
+
+  const Tape = ({ reverse, className }) => (
+    <div className={`zts-tape flex w-max ${reverse ? 'zts-marquee-rev' : 'zts-marquee'} ${className || ''}`}>
+      {[0, 1].map(k => (
+        <div key={k} className="flex shrink-0 items-center" aria-hidden={k === 1}>
+          {ZTS_SKILLS.map(s => (
+            <span key={s} className="flex items-center gap-4 px-4 text-sm font-extrabold uppercase tracking-[0.14em]">{s}<span className="text-base">✦</span></span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-100 via-orange-50 to-white p-4 relative overflow-hidden">
-      <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-orange-400/30 blur-3xl" />
-      <div className="absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-orange-300/30 blur-3xl" />
-      <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden grid md:grid-cols-2 relative z-10">
-        <div className="relative bg-gradient-to-br from-orange-500 via-orange-600 to-red-600 p-10 flex flex-col justify-between overflow-hidden min-h-[500px]">
-          <div className="absolute -top-10 -right-10 w-64 h-64 rounded-full bg-white/10 blur-2xl" />
-          <div className="absolute -bottom-16 -left-10 w-72 h-72 rounded-full bg-black/20 blur-3xl" />
-          <div className="relative z-10"><div className="bg-white rounded-2xl p-3 inline-block shadow-lg"><Image src="/logo.png" alt="Zero to Skill" width={140} height={80} className="h-16 w-auto" /></div></div>
-          <div className="relative z-10 text-white">
-            <div className="text-4xl md:text-5xl font-black leading-tight">We Don't Just Teach.<br/><span className="bg-gradient-to-r from-white to-orange-200 bg-clip-text text-transparent">We Transform.</span></div>
+    <div className="min-h-screen w-full grid lg:grid-cols-[1.25fr_1fr] bg-[#0B1220]">
+
+      {/* ================= LEFT: brand stage ================= */}
+      <section className="relative overflow-hidden text-white flex flex-col lg:min-h-screen">
+        {/* grid + glow */}
+        <div className="pointer-events-none absolute inset-0 zts-grid" />
+        <div className="pointer-events-none absolute -top-40 -left-40 w-[36rem] h-[36rem] rounded-full bg-[#F15A24]/20 blur-[120px]" />
+        <div className="pointer-events-none absolute bottom-0 right-0 w-[28rem] h-[28rem] rounded-full bg-amber-400/10 blur-[110px]" />
+
+        {/* top bar */}
+        <header className="relative z-10 flex items-center justify-between px-6 sm:px-10 xl:px-14 pt-6 sm:pt-8">
+          <div className="flex items-center gap-3">
+            <div className="bg-white rounded-2xl p-1 shadow-[4px_4px_0_#F15A24]">
+              <Image src="/logo.png" alt="Zero to Skill" width={52} height={52} className="w-11 h-11 sm:w-[52px] sm:h-[52px] rounded-xl" priority />
+            </div>
+            <div>
+              <div className="zts-display font-extrabold text-lg leading-none">Zero to Skill</div>
+              <div className="text-[10px] tracking-[0.25em] font-bold text-[#F15A24] mt-1.5">LEARNING PLATFORM</div>
+            </div>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Classes live · Rajkot
+          </div>
+        </header>
+
+        {/* hero type */}
+        <div className="relative z-10 flex-1 flex flex-col justify-center px-6 sm:px-10 xl:px-14 py-7 sm:py-10">
+          <div className="zts-rise text-xs sm:text-sm font-bold tracking-[0.3em] text-slate-400">YOUR JOURNEY STARTS HERE</div>
+          <h1 className="zts-display font-extrabold leading-[0.82] mt-4 select-none">
+            <span className="zts-rise block text-[22vw] sm:text-[17vw] lg:text-[10.5vw] zts-outline" style={{ animationDelay: '.05s' }}>ZERO</span>
+            <span className="zts-rise flex items-center gap-4 sm:gap-6 my-2 lg:my-3" style={{ animationDelay: '.15s' }}>
+              <span className="text-2xl sm:text-4xl lg:text-[2.6vw] font-bold text-slate-400 italic">to</span>
+              <span className="h-[3px] flex-1 max-w-[340px] bg-gradient-to-r from-[#F15A24] to-transparent rounded-full" />
+            </span>
+            <span className="zts-rise block text-[22vw] sm:text-[17vw] lg:text-[10.5vw] text-[#F15A24] zts-extrude" style={{ animationDelay: '.25s' }}>SKILL</span>
+          </h1>
+
+          {/* level-up meter */}
+          <div className="zts-rise mt-10 max-w-xl hidden sm:block" style={{ animationDelay: '.4s' }}>
+            <div className="flex items-end justify-between mb-2.5">
+              <div>
+                <div className="text-[11px] font-bold tracking-[0.25em] text-slate-400">SKILL LEVEL</div>
+                <div className="text-sm font-semibold text-white mt-1">{rank}</div>
+              </div>
+              <div className="zts-display text-4xl font-extrabold tabular-nums">{level}<span className="text-[#F15A24]">%</span></div>
+            </div>
+            <div className="h-4 rounded-full border-2 border-white/80 p-[2px] overflow-hidden">
+              <div className="h-full rounded-full zts-bar transition-[width] duration-100" style={{ width: `${level}%` }} />
+            </div>
+            <div className="mt-2 flex justify-between text-[10px] font-bold tracking-widest text-slate-500">
+              <span>DAY 1</span><span>PRACTICE</span><span>PROJECTS</span><span>JOB-READY</span>
+            </div>
           </div>
         </div>
-        <div className="p-10 md:p-12 flex flex-col justify-center">
-          <div className="mb-6 md:hidden"><Image src="/logo.png" alt="Zero to Skill" width={100} height={60} className="h-12 w-auto" /></div>
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-900">Welcome back</h2>
-          <p className="text-slate-500 mt-2">Access your dashboard, manage students, and grow your institute — all in one place.</p>
-          <form onSubmit={submit} className="space-y-4 mt-8">
-            <div className="space-y-1.5"><Label className="font-semibold text-slate-700">Your email</Label><Input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="h-12 rounded-xl" /></div>
-            <div className="space-y-1.5"><Label className="font-semibold text-slate-700">Password</Label>
-              <div className="relative"><Input type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} required className="h-12 rounded-xl pr-12" /><button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">{showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button></div>
-            </div>
-            <Button type="submit" disabled={loading} className="w-full h-12 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white rounded-xl text-base font-semibold shadow-lg shadow-orange-500/30">{loading ? 'Signing in...' : 'Get Started →'}</Button>
-          </form>
+
+        {/* caution-tape marquee */}
+        <div className="relative z-10 h-24 sm:h-32 mb-2">
+          <div className="absolute left-[-5%] right-[-5%] top-3 -rotate-[2.5deg] bg-[#F15A24] text-slate-950 border-y-2 border-slate-950 py-2.5 overflow-hidden"><Tape /></div>
+          <div className="absolute left-[-5%] right-[-5%] top-[58px] sm:top-16 rotate-[1.5deg] bg-white text-slate-950 border-y-2 border-slate-950 py-2.5 overflow-hidden"><Tape reverse /></div>
         </div>
-      </div>
+      </section>
+
+      {/* ================= RIGHT: form ================= */}
+      <section className="relative bg-[#FFF6EE] zts-dots flex items-center justify-center px-6 sm:px-10 py-12 lg:py-0 lg:min-h-screen lg:border-l-4 lg:border-slate-950">
+        <div className="pointer-events-none absolute top-10 right-10 w-40 h-40 rounded-full bg-orange-300/40 blur-3xl" />
+
+        <div className="zts-rise relative w-full max-w-[430px]" style={{ animationDelay: '.2s' }}>
+          {/* sticker */}
+          <div className="absolute -top-6 right-0 rotate-[6deg] rounded-xl border-2 border-slate-950 bg-amber-300 px-3 py-1.5 text-xs font-extrabold text-slate-950 shadow-[3px_3px_0_#0f172a]">
+            LEVEL UP ⚡
+          </div>
+
+          <div className="inline-flex items-center gap-2 rounded-full border-2 border-slate-950 bg-white px-3 py-1 text-xs font-bold text-slate-900">
+            <span className="w-2 h-2 rounded-full bg-[#F15A24]" /> {greet}
+          </div>
+          <h2 className="zts-display mt-5 text-[44px] sm:text-5xl font-extrabold text-slate-950 leading-[0.95]">Welcome<br />back.</h2>
+          <p className="mt-3 text-slate-600 text-base">Sign in to continue your learning dashboard.</p>
+
+          <form onSubmit={submit} className="mt-9 space-y-6">
+            <div className="space-y-2">
+              <Label htmlFor="zts-email" className="text-xs font-extrabold tracking-[0.15em] text-slate-700 uppercase">Email address</Label>
+              <div className="relative">
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 z-10" />
+                <input id="zts-email" type="email" autoComplete="email" placeholder="you@zerotoskill.in" value={email} onChange={e => setEmail(e.target.value)} required className={field} />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="zts-pw" className="text-xs font-extrabold tracking-[0.15em] text-slate-700 uppercase">Password</Label>
+              <div className="relative">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 z-10" />
+                <input id="zts-pw" type={showPw ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} required className={`${field} pr-14`} />
+                <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-500 hover:text-slate-950 hover:bg-slate-100">
+                  {showPw ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" disabled={loading} className="group relative w-full h-16 rounded-2xl border-2 border-slate-950 bg-[#F15A24] text-white text-lg font-extrabold tracking-wide shadow-[6px_6px_0_#0f172a] transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[8px_8px_0_#0f172a] active:translate-x-1.5 active:translate-y-1.5 active:shadow-none disabled:opacity-70 disabled:pointer-events-none overflow-hidden">
+              <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+              <span className="relative flex items-center justify-center gap-2.5">
+                {loading ? (<><span className="w-5 h-5 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Signing in...</>) : (<>Sign In <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1.5" /></>)}
+              </span>
+            </button>
+          </form>
+
+          <div className="mt-10 flex items-center justify-between text-xs font-semibold text-slate-400">
+            <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4" /> Secure login</span>
+            <span>© {new Date().getFullYear()} Zero to Skill</span>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

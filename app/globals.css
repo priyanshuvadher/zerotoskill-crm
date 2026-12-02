@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -139,3 +140,18 @@ code {
     @apply bg-background text-foreground;
     }
 }
+
+/* ---------- Login screen (Zero to Skill) ---------- */
+.zts-display { font-family: 'Bricolage Grotesque', -apple-system, 'Segoe UI', sans-serif; letter-spacing: -0.03em; }
+.zts-dots { background-image: radial-gradient(rgba(15, 23, 42, 0.13) 1px, transparent 1px); background-size: 22px 22px; }
+.zts-grid { background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 56px 56px; -webkit-mask-image: radial-gradient(ellipse at 30% 40%, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse at 30% 40%, #000 30%, transparent 75%); }
+.zts-outline { color: transparent; -webkit-text-stroke: 2px rgba(255,255,255,.9); }
+.zts-extrude { text-shadow: 1px 1px 0 #000, 2px 2px 0 #000, 3px 3px 0 #000, 4px 4px 0 #000, 5px 5px 0 #000, 6px 6px 0 #000, 7px 7px 0 #000, 8px 8px 0 #000, 9px 9px 0 #000, 10px 10px 0 #000; -webkit-text-stroke: 2px #000; }
+.zts-bar { background: repeating-linear-gradient(-45deg, #F15A24 0 10px, #ff7a45 10px 20px); background-size: 28px 28px; animation: zts-stripes .8s linear infinite; box-shadow: 0 0 18px rgba(241,90,36,.6); }
+@keyframes zts-stripes { to { background-position: 28px 0; } }
+@keyframes zts-marquee { to { transform: translateX(-50%); } }
+@keyframes zts-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.zts-marquee { animation: zts-marquee 38s linear infinite; }
+.zts-marquee-rev { animation: zts-marquee 44s linear infinite reverse; }
+.zts-rise { animation: zts-rise .7s cubic-bezier(.2,.7,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .zts-marquee, .zts-marquee-rev, .zts-rise, .zts-bar { animation: none; } }
