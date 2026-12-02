@@ -19,7 +19,7 @@ module.exports = {
       extend: {
         colors: {
           orange: { 50:'#FFF6F1',100:'#FFE7DB',200:'#FFD0BA',300:'#FFB08F',400:'#F7825A',500:'#EE5A28',600:'#D94A1A',700:'#B53C14',800:'#8F3112',900:'#5E220E',950:'#3A1507' },
-          slate: { 50:'#F7F6F3',100:'#F2F1EE',200:'#E6E4DF',300:'#D3D1CB',400:'#A3A3A8',500:'#6E6F76',600:'#55565C',700:'#3D3E44',800:'#26272C',900:'#1D1E22',950:'#17181C' },
+          slate: { 50:'#F7F6F3',100:'#F2F1EE',200:'#E6E4DF',300:'#D3D1CB',400:'#84858C',500:'#5C5D64',600:'#47484E',700:'#3D3E44',800:'#26272C',900:'#1D1E22',950:'#17181C' },
           emerald: { 50:'#F0F8F3',100:'#E6F4EC',200:'#C9E7D5',300:'#9AD3B0',400:'#5DB585',500:'#2E9A68',600:'#1F8A5B',700:'#1F7A50',800:'#1A6442',900:'#154F35',950:'#0C2F20' },
           red: { 50:'#FEF3F2',100:'#FDE8E8',200:'#F9CFCB',300:'#F2A9A2',400:'#E57368',500:'#D64545',600:'#C2362F',700:'#B42318',800:'#912018',900:'#7A1F17',950:'#4A120D' },
           rose: { 50:'#FEF3F2',100:'#FDE8E8',200:'#F9CFCB',300:'#F2A9A2',400:'#E57368',500:'#D64545',600:'#C2362F',700:'#B42318',800:'#912018',900:'#7A1F17',950:'#4A120D' },
@@ -76,7 +76,7 @@ module.exports = {
             ring: 'hsl(var(--sidebar-ring))'
           }
         },
-        fontFamily: { sans: ['Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
+        fontFamily: { sans: ['"Manrope Variable"', 'Manrope', 'ui-sans-serif', 'system-ui', 'sans-serif'] },
         borderRadius: {
           '3xl': '1.75rem', '2xl': '1.5rem', xl: '1rem',
           lg: 'var(--radius)',
