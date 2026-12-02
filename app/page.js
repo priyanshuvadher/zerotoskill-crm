@@ -146,15 +146,15 @@ function LoginScreen({ onLogin }) {
 
   const hour = new Date().getHours();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const field = 'h-14 w-full rounded-2xl border-2 border-slate-900 bg-white pl-12 pr-4 text-base font-medium text-slate-900 placeholder:text-slate-400 shadow-[4px_4px_0_#0f172a] outline-none transition-all focus:-translate-x-0.5 focus:-translate-y-0.5 focus:shadow-[6px_6px_0_#F15A24]';
-  const rank = level < 25 ? 'Beginner' : level < 60 ? 'Learner' : level < 100 ? 'Practitioner' : 'Skilled';
+  const rank = level < 25 ? 'Beginner' : level < 60 ? 'Learner' : level < 100 ? 'Practitioner' : 'Job-ready';
+  const field = 'h-[56px] w-full rounded-[18px] border-[1.5px] border-[#ECEBE7] bg-[#F7F6F3] pl-[50px] pr-4 text-[15px] font-semibold text-[#17181C] placeholder:text-[#A3A4AA] placeholder:font-medium outline-none transition focus:bg-white focus:border-[#EE5A28] focus:shadow-[0_0_0_3px_rgba(238,90,40,0.22)]';
 
-  const Tape = ({ reverse, className }) => (
-    <div className={`zts-tape flex w-max ${reverse ? 'zts-marquee-rev' : 'zts-marquee'} ${className || ''}`}>
+  const Tape = ({ reverse, className, starClass }) => (
+    <div className={`flex w-max ${reverse ? 'zts-marquee-rev' : 'zts-marquee'} ${className || ''}`}>
       {[0, 1].map(k => (
         <div key={k} className="flex shrink-0 items-center" aria-hidden={k === 1}>
-          {ZTS_SKILLS.map(s => (
-            <span key={s} className="flex items-center gap-4 px-4 text-sm font-extrabold uppercase tracking-[0.14em]">{s}<span className="text-base">✦</span></span>
+          {ZTS_SKILLS.map(sk => (
+            <span key={sk} className="flex items-center gap-4 px-4 text-sm font-extrabold uppercase tracking-[0.14em] whitespace-nowrap">{sk}<span className={starClass}>✦</span></span>
           ))}
         </div>
       ))}
@@ -162,117 +162,74 @@ function LoginScreen({ onLogin }) {
   );
 
   return (
-    <div className="min-h-screen w-full grid lg:grid-cols-[1.25fr_1fr] bg-[#0B1220]">
-
-      {/* ================= LEFT: brand stage ================= */}
-      <section className="relative overflow-hidden text-white flex flex-col lg:min-h-screen">
-        {/* grid + glow */}
-        <div className="pointer-events-none absolute inset-0 zts-grid" />
-        <div className="pointer-events-none absolute -top-40 -left-40 w-[36rem] h-[36rem] rounded-full bg-[#F15A24]/20 blur-[120px]" />
-        <div className="pointer-events-none absolute bottom-0 right-0 w-[28rem] h-[28rem] rounded-full bg-amber-400/10 blur-[110px]" />
-
-        {/* top bar */}
-        <header className="relative z-10 flex items-center justify-between px-6 sm:px-10 xl:px-14 pt-6 sm:pt-8">
-          <div className="flex items-center gap-3">
-            <div className="bg-white rounded-2xl p-1 shadow-[4px_4px_0_#F15A24]">
-              <Image src="/logo.png" alt="Zero to Skill" width={52} height={52} className="w-11 h-11 sm:w-[52px] sm:h-[52px] rounded-xl" priority />
-            </div>
-            <div>
-              <div className="zts-display font-extrabold text-lg leading-none">Zero to Skill</div>
-              <div className="text-[10px] tracking-[0.25em] font-bold text-[#F15A24] mt-1.5">LEARNING PLATFORM</div>
-            </div>
-          </div>
-          <div className="hidden sm:flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-slate-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Classes live · Rajkot
-          </div>
+    <div className="min-h-screen bg-[#F2F1EE] text-[#17181C] p-3 sm:p-5 flex flex-col lg:flex-row gap-4 lg:gap-5">
+      {/* Brand stage */}
+      <section className="relative lg:flex-[1.3] min-h-[420px] lg:min-h-0 rounded-[32px] bg-[#17181C] text-white overflow-hidden flex flex-col" style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px)', backgroundSize: '22px 22px' }}>
+        <span className="pointer-events-none absolute w-[460px] h-[460px] rounded-full bg-[#EE5A28] opacity-20 blur-[40px] -right-40 -top-44" />
+        <span className="pointer-events-none absolute w-[380px] h-[380px] rounded-full bg-[#EE5A28] opacity-[0.12] blur-[60px] -left-36 bottom-10" />
+        <header className="relative flex items-center gap-3 px-6 sm:px-9 pt-7">
+          <span className="bg-white rounded-[15px] p-[3px] flex shadow-[4px_4px_0_#EE5A28]"><Image src="/logo.png" alt="Zero to Skill" width={46} height={46} className="w-[46px] h-[46px] rounded-xl object-contain" priority /></span>
+          <span className="flex flex-col gap-0.5"><span className="font-extrabold text-lg tracking-tight">Zero to Skill</span><span className="text-[10px] font-extrabold text-[#FF7E4F] tracking-[0.24em]">LEARNING PLATFORM</span></span>
         </header>
 
-        {/* hero type */}
-        <div className="relative z-10 flex-1 flex flex-col justify-center px-6 sm:px-10 xl:px-14 py-7 sm:py-10">
-          <div className="zts-rise text-xs sm:text-sm font-bold tracking-[0.3em] text-slate-400">YOUR JOURNEY STARTS HERE</div>
-          <h1 className="zts-display font-extrabold leading-[0.82] mt-4 select-none">
-            <span className="zts-rise block text-[22vw] sm:text-[17vw] lg:text-[10.5vw] zts-outline" style={{ animationDelay: '.05s' }}>ZERO</span>
-            <span className="zts-rise flex items-center gap-4 sm:gap-6 my-2 lg:my-3" style={{ animationDelay: '.15s' }}>
-              <span className="text-2xl sm:text-4xl lg:text-[2.6vw] font-bold text-slate-400 italic">to</span>
-              <span className="h-[3px] flex-1 max-w-[340px] bg-gradient-to-r from-[#F15A24] to-transparent rounded-full" />
-            </span>
-            <span className="zts-rise block text-[22vw] sm:text-[17vw] lg:text-[10.5vw] text-[#F15A24] zts-extrude" style={{ animationDelay: '.25s' }}>SKILL</span>
+        <div className="relative flex-1 flex flex-col justify-center px-6 sm:px-9 pt-6 pb-2">
+          <span className="zts-rise text-xs font-extrabold tracking-[0.3em] text-[#A9AAB1]">YOUR JOURNEY STARTS HERE</span>
+          <h1 className="mt-3.5 font-extrabold tracking-[-0.05em] leading-[0.86]">
+            <span className="zts-rise block text-[clamp(64px,10vw,150px)] text-[#17181C]" style={{ textShadow: '2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 1.5px 1.5px #fff, -1.5px -1.5px #fff, 1.5px -1.5px #fff, -1.5px 1.5px #fff', animationDelay: '.05s' }}>ZERO</span>
+            <span className="zts-rise flex items-center gap-4 my-2.5" style={{ animationDelay: '.15s' }}><span className="text-[clamp(28px,3vw,42px)] font-bold italic text-[#A9AAB1] tracking-tight">to</span><span className="h-[3px] w-[min(320px,40%)] rounded-full" style={{ background: 'linear-gradient(90deg,#EE5A28,transparent)' }} /></span>
+            <span className="zts-rise block text-[clamp(64px,10vw,150px)] text-[#EE5A28]" style={{ textShadow: '1px 1px 0 #000, 2px 2px 0 #000, 3px 3px 0 #000, 4px 4px 0 #000, 5px 5px 0 #000, 6px 6px 0 #000, 7px 7px 0 #000, 8px 8px 0 #000', animationDelay: '.25s' }}>SKILL</span>
           </h1>
 
-          {/* level-up meter */}
-          <div className="zts-rise mt-10 max-w-xl hidden sm:block" style={{ animationDelay: '.4s' }}>
-            <div className="flex items-end justify-between mb-2.5">
-              <div>
-                <div className="text-[11px] font-bold tracking-[0.25em] text-slate-400">SKILL LEVEL</div>
-                <div className="text-sm font-semibold text-white mt-1">{rank}</div>
-              </div>
-              <div className="zts-display text-4xl font-extrabold tabular-nums">{level}<span className="text-[#F15A24]">%</span></div>
+          <div className="zts-rise mt-7 max-w-[560px] rounded-3xl bg-white/[0.06] px-5 py-[18px] flex flex-col gap-2.5" style={{ animationDelay: '.4s' }}>
+            <div className="flex justify-between items-end">
+              <div className="flex flex-col gap-0.5"><span className="text-[11px] font-extrabold tracking-[0.22em] text-[#A9AAB1]">SKILL LEVEL</span><span className="text-[15px] font-extrabold">{rank}</span></div>
+              <span className="text-[38px] font-extrabold tracking-[-0.04em] leading-none tabular-nums">{level}<span className="text-[#EE5A28]">%</span></span>
             </div>
-            <div className="h-4 rounded-full border-2 border-white/80 p-[2px] overflow-hidden">
-              <div className="h-full rounded-full zts-bar transition-[width] duration-100" style={{ width: `${level}%` }} />
-            </div>
-            <div className="mt-2 flex justify-between text-[10px] font-bold tracking-widest text-slate-500">
-              <span>DAY 1</span><span>PRACTICE</span><span>PROJECTS</span><span>JOB-READY</span>
-            </div>
+            <div className="h-3.5 rounded-full bg-[#34363D] overflow-hidden"><div className="zts-bar h-full rounded-full" style={{ width: `${level}%` }} /></div>
+            <div className="flex justify-between text-[10px] font-extrabold tracking-[0.14em] text-[#8B8C93]"><span>DAY 1</span><span>PRACTICE</span><span>PROJECTS</span><span>JOB-READY</span></div>
           </div>
         </div>
 
-        {/* caution-tape marquee */}
-        <div className="relative z-10 h-24 sm:h-32 mb-2">
-          <div className="absolute left-[-5%] right-[-5%] top-3 -rotate-[2.5deg] bg-[#F15A24] text-slate-950 border-y-2 border-slate-950 py-2.5 overflow-hidden"><Tape /></div>
-          <div className="absolute left-[-5%] right-[-5%] top-[58px] sm:top-16 rotate-[1.5deg] bg-white text-slate-950 border-y-2 border-slate-950 py-2.5 overflow-hidden"><Tape reverse /></div>
+        <div aria-hidden="true" className="relative h-[118px] mb-2 overflow-hidden">
+          <div className="absolute -left-[5%] -right-[5%] top-3.5 -rotate-[2.5deg] bg-[#EE5A28] py-[11px] overflow-hidden"><Tape starClass="text-[#17181C]" /></div>
+          <div className="absolute -left-[5%] -right-[5%] top-16 rotate-[1.5deg] bg-white text-[#17181C] py-[11px] overflow-hidden"><Tape reverse starClass="text-[#EE5A28]" /></div>
         </div>
       </section>
 
-      {/* ================= RIGHT: form ================= */}
-      <section className="relative bg-[#FFF6EE] zts-dots flex items-center justify-center px-6 sm:px-10 py-12 lg:py-0 lg:min-h-screen lg:border-l-4 lg:border-slate-950">
-        <div className="pointer-events-none absolute top-10 right-10 w-40 h-40 rounded-full bg-orange-300/40 blur-3xl" />
-
-        <div className="zts-rise relative w-full max-w-[430px]" style={{ animationDelay: '.2s' }}>
-          {/* sticker */}
-          <div className="absolute -top-6 right-0 rotate-[6deg] rounded-xl border-2 border-slate-950 bg-amber-300 px-3 py-1.5 text-xs font-extrabold text-slate-950 shadow-[3px_3px_0_#0f172a]">
-            LEVEL UP ⚡
+      {/* Form */}
+      <section className="lg:flex-1 bg-white rounded-[32px] px-6 sm:px-8 py-10 flex items-center justify-center">
+        <form onSubmit={submit} className="w-full max-w-[420px] flex flex-col gap-5 relative">
+          <span className="absolute right-0 -top-3.5 rotate-6 flex items-center gap-1.5 bg-[#FFC93C] text-[#17181C] text-xs font-extrabold tracking-[0.06em] rounded-xl px-3 py-[7px] shadow-[0_6px_16px_rgba(224,161,0,0.3)]"><Zap className="w-3.5 h-3.5 fill-[#17181C]" />LEVEL UP</span>
+          <span className="self-start flex items-center gap-2 text-xs font-extrabold bg-[#FFF0E9] text-[#8A3414] rounded-full px-3 py-[7px]"><span className="w-[7px] h-[7px] rounded-full bg-[#EE5A28]" />{greet}</span>
+          <div className="flex flex-col gap-2">
+            <h2 className="text-[44px] sm:text-[50px] font-extrabold tracking-[-0.045em] leading-[0.98]">Welcome<br />back.</h2>
+            <p className="text-[15px] text-[#6E6F76]">Sign in to continue your learning dashboard.</p>
           </div>
 
-          <div className="inline-flex items-center gap-2 rounded-full border-2 border-slate-950 bg-white px-3 py-1 text-xs font-bold text-slate-900">
-            <span className="w-2 h-2 rounded-full bg-[#F15A24]" /> {greet}
-          </div>
-          <h2 className="zts-display mt-5 text-[44px] sm:text-5xl font-extrabold text-slate-950 leading-[0.95]">Welcome<br />back.</h2>
-          <p className="mt-3 text-slate-600 text-base">Sign in to continue your learning dashboard.</p>
+          <label className="flex flex-col gap-2 text-xs font-extrabold tracking-[0.12em] text-[#3B3D45] mt-1.5">EMAIL ADDRESS
+            <span className="relative flex">
+              <Mail className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#8B8C93]" />
+              <input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@zerotoskill.in" className={field} />
+            </span>
+          </label>
 
-          <form onSubmit={submit} className="mt-9 space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="zts-email" className="text-xs font-extrabold tracking-[0.15em] text-slate-700 uppercase">Email address</Label>
-              <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 z-10" />
-                <input id="zts-email" type="email" autoComplete="email" placeholder="you@zerotoskill.in" value={email} onChange={e => setEmail(e.target.value)} required className={field} />
-              </div>
-            </div>
+          <label className="flex flex-col gap-2 text-xs font-extrabold tracking-[0.12em] text-[#3B3D45]">PASSWORD
+            <span className="relative flex">
+              <Lock className="absolute left-[18px] top-[19px] w-[18px] h-[18px] text-[#8B8C93]" />
+              <input type={showPw ? 'text' : 'password'} required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" className={`${field} pr-[84px]`} />
+              <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-[9px] top-[9px] text-xs font-extrabold tracking-normal px-3 py-2.5 rounded-xl bg-white text-[#17181C] shadow-[0_1px_3px_rgba(0,0,0,0.08)]">{showPw ? 'Hide' : 'Show'}</button>
+            </span>
+          </label>
 
-            <div className="space-y-2">
-              <Label htmlFor="zts-pw" className="text-xs font-extrabold tracking-[0.15em] text-slate-700 uppercase">Password</Label>
-              <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 z-10" />
-                <input id="zts-pw" type={showPw ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e => setPassword(e.target.value)} required className={`${field} pr-14`} />
-                <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-500 hover:text-slate-950 hover:bg-slate-100">
-                  {showPw ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
-            </div>
+          <button type="submit" disabled={loading} className="h-[58px] rounded-[18px] bg-[#EE5A28] hover:bg-[#D94A1A] disabled:opacity-80 text-white text-base font-extrabold flex items-center justify-center gap-2.5 shadow-[0_10px_24px_-8px_rgba(238,90,40,0.6)] transition">
+            {loading ? <><span className="w-[18px] h-[18px] rounded-full border-[2.5px] border-white/35 border-t-white animate-spin" />Signing in…</> : <>Sign in <ArrowRight className="w-[18px] h-[18px]" strokeWidth={2.4} /></>}
+          </button>
 
-            <button type="submit" disabled={loading} className="group relative w-full h-16 rounded-2xl border-2 border-slate-950 bg-[#F15A24] text-white text-lg font-extrabold tracking-wide shadow-[6px_6px_0_#0f172a] transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 hover:shadow-[8px_8px_0_#0f172a] active:translate-x-1.5 active:translate-y-1.5 active:shadow-none disabled:opacity-70 disabled:pointer-events-none overflow-hidden">
-              <span className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
-              <span className="relative flex items-center justify-center gap-2.5">
-                {loading ? (<><span className="w-5 h-5 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Signing in...</>) : (<>Sign In <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1.5" /></>)}
-              </span>
-            </button>
-          </form>
-
-          <div className="mt-10 flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span className="flex items-center gap-1.5"><ShieldCheck className="w-4 h-4" /> Secure login</span>
+          <div className="flex justify-between items-center text-xs font-bold text-[#A3A4AA] border-t border-[#ECEBE7] pt-4 mt-2">
+            <span className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5" />Secure login</span>
             <span>© {new Date().getFullYear()} Zero to Skill</span>
           </div>
-        </div>
+        </form>
       </section>
     </div>
   );
@@ -280,55 +237,75 @@ function LoginScreen({ onLogin }) {
 
 // ---------------- SIDEBAR ----------------
 function Sidebar({ user, active, setActive, onLogout, open, setOpen, collapsed, setCollapsed }) {
-  const items = [
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { key: 'admissions', label: 'Admission CRM', icon: UserPlus },
-    { key: 'students', label: 'Students', icon: GraduationCap },
-    { key: 'fees', label: 'Fees & Finance', icon: IndianRupee },
-    { key: 'payments', label: 'Payment History', icon: Wallet },
-    { key: 'faculty', label: 'Faculty', icon: Users },
-    { key: 'batches', label: 'Batches', icon: BookOpen },
-    { key: 'courses', label: 'Courses', icon: Library },
-    { key: 'lms', label: 'LMS', icon: PlayCircle },
-    { key: 'assignments', label: 'Assignments', icon: ClipboardList },
-    { key: 'users', label: 'User Management', icon: UserCog },
-    { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
-    { key: 'community', label: 'Community', icon: MessageSquare },
-    { key: 'settings', label: 'Settings', icon: Settings },
-  ].filter(i => canOpen(user, i.key));
-
-  const width = collapsed ? 'w-16' : 'w-64';
+  const groups = [
+    { head: 'Overview', items: [
+      { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    ] },
+    { head: 'Growth', items: [
+      { key: 'admissions', label: 'Admission CRM', icon: UserPlus },
+      { key: 'students', label: 'Students', icon: GraduationCap },
+    ] },
+    { head: 'Money', items: [
+      { key: 'fees', label: user.role === 'student' ? 'My Fees' : 'Fees & Finance', icon: IndianRupee },
+      { key: 'payments', label: 'Payment History', icon: Wallet },
+    ] },
+    { head: 'Academics', items: [
+      { key: 'faculty', label: 'Faculty', icon: Users },
+      { key: 'batches', label: 'Batches', icon: BookOpen },
+      { key: 'courses', label: 'Courses', icon: Library },
+      { key: 'lms', label: user.role === 'student' ? 'My Courses' : 'LMS', icon: PlayCircle },
+      { key: 'assignments', label: 'Assignments', icon: ClipboardList },
+      { key: 'certificates', label: user.role === 'student' ? 'My Certificate' : 'Certificates', icon: Award },
+    ] },
+    { head: 'Admin', items: [
+      { key: 'users', label: 'User Management', icon: UserCog },
+      { key: 'roles', label: 'Roles & Permissions', icon: ShieldCheck },
+      { key: 'community', label: 'Community', icon: MessageSquare },
+      { key: 'settings', label: 'Settings', icon: Settings },
+    ] },
+  ].map(g => ({ ...g, items: g.items.filter(i => canOpen(user, i.key)) })).filter(g => g.items.length);
+  const showHeads = groups.reduce((a, g) => a + g.items.length, 0) > 7;
+  const width = collapsed ? 'lg:w-[84px]' : 'lg:w-[264px]';
+  const avatarBg = { super_admin: 'bg-[#FFD9C8]', faculty: 'bg-[#D6F5E3]', counselor: 'bg-[#E5DEFF]', sales_manager: 'bg-[#FFF3C4]', academic_manager: 'bg-[#DCEBFF]', student: 'bg-[#FFE7DB]' }[user.role] || 'bg-[#FFE7DB]';
 
   return (
     <>
-      {open && <div className="lg:hidden fixed inset-0 bg-black/40 z-30" onClick={() => setOpen(false)} />}
-      <aside className={`fixed lg:sticky top-0 z-40 h-screen ${width} bg-slate-950 text-slate-300 transition-all duration-300 flex flex-col ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className={`p-4 border-b border-slate-800 flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white p-1 flex items-center justify-center flex-shrink-0"><Image src="/logo.png" alt="ZTS" width={36} height={36} className="w-full h-full object-contain" /></div>
-            {!collapsed && (<div className="min-w-0"><div className="font-bold text-white text-sm leading-tight">Zero to Skill</div><div className="text-[10px] text-orange-400 uppercase tracking-widest">CRM Platform</div></div>)}
+      {open && <div className="lg:hidden fixed inset-0 bg-[#17181C]/40 z-30" onClick={() => setOpen(false)} />}
+      <aside className={`fixed lg:sticky top-0 lg:top-4 z-40 h-screen lg:h-[calc(100vh-2rem)] w-[272px] ${width} lg:ml-4 flex-shrink-0 transition-all duration-300 ${open ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className="h-full bg-white lg:rounded-[28px] border-r lg:border border-black/[0.04] flex flex-col py-5 px-3 text-[#17181C]">
+          <div className={`flex items-center ${collapsed ? 'lg:justify-center' : 'justify-between'} px-2`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center flex-shrink-0 overflow-hidden ring-1 ring-black/5"><Image src="/logo.png" alt="Zero to Skill" width={40} height={40} className="w-full h-full object-contain" /></div>
+              {!collapsed && (<div className="min-w-0 leading-tight"><div className="font-extrabold text-[15px] tracking-tight">Zero to Skill</div><div className="text-[11px] font-semibold text-[#8B8C93] truncate">{ROLE_META[user.role]?.label} workspace</div></div>)}
+            </div>
+            <button className="lg:hidden w-9 h-9 rounded-xl bg-[#F2F1EE] flex items-center justify-center" onClick={() => setOpen(false)} aria-label="Close menu"><X className="w-4 h-4" /></button>
           </div>
-          {!collapsed && <button className="lg:hidden text-slate-400" onClick={() => setOpen(false)}><X className="w-5 h-5" /></button>}
-        </div>
 
-        <button onClick={() => setCollapsed(c => !c)} className="hidden lg:flex items-center justify-center mx-3 mt-3 mb-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 text-xs">
-          {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <><PanelLeftClose className="w-3.5 h-3.5 mr-1" /> Collapse</>}
-        </button>
+          <nav className="mt-4 flex-1 overflow-y-auto zts-scroll -mx-1 px-1" aria-label="Main">
+            {groups.map(g => (
+              <div key={g.head} className="mb-1">
+                {showHeads && !collapsed && <div className="text-[10px] font-extrabold tracking-[0.16em] uppercase text-[#A3A4AA] px-3.5 pt-3 pb-1.5">{g.head}</div>}
+                {showHeads && collapsed && <div className="hidden lg:block h-px bg-[#F2F1EE] mx-3 my-2" />}
+                <div className="space-y-0.5">
+                  {g.items.map(({ key, label, icon: Icon }) => (
+                    <button key={key} onClick={() => { setActive(key); setOpen(false); }} title={collapsed ? label : ''}
+                      className={`w-full flex items-center gap-3 ${collapsed ? 'lg:justify-center lg:px-0' : ''} px-3.5 py-2.5 rounded-[14px] text-sm font-bold transition ${active === key ? 'bg-[#17181C] text-white' : 'text-[#6E6F76] hover:bg-[#F2F1EE] hover:text-[#17181C]'}`}>
+                      <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={1.9} /><span className={`flex-1 text-left truncate ${collapsed ? 'lg:hidden' : ''}`}>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
 
-        <nav className="p-2 space-y-1 flex-1 overflow-y-auto">
-          {items.map(({ key, label, icon: Icon }) => (
-            <button key={key} onClick={() => { setActive(key); setOpen(false); }}
-              title={collapsed ? label : ''}
-              className={`w-full flex items-center gap-3 ${collapsed ? 'justify-center px-2' : 'px-4'} py-2.5 rounded-full text-sm font-medium transition ${active === key ? 'bg-orange-500 text-white shadow-lg shadow-orange-500/30' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
-              <Icon className="w-4 h-4 flex-shrink-0" />{!collapsed && label}
-            </button>
-          ))}
-        </nav>
+          <button onClick={() => setCollapsed(c => !c)} className={`hidden lg:flex items-center gap-2 ${collapsed ? 'justify-center' : 'px-3.5'} py-2 mt-2 rounded-[14px] text-xs font-bold text-[#8B8C93] hover:bg-[#F2F1EE] hover:text-[#17181C]`}>
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <><PanelLeftClose className="w-4 h-4" /> Collapse menu</>}
+          </button>
 
-        <div className="p-2 border-t border-slate-800">
-          <div className={`flex items-center gap-2 px-2 py-2 ${collapsed ? 'justify-center' : ''}`}>
-            <Avatar className="flex-shrink-0"><AvatarFallback className="bg-orange-500 text-white text-sm font-bold">{initials(user.name)}</AvatarFallback></Avatar>
-            {!collapsed && (<><div className="flex-1 min-w-0"><div className="font-semibold text-sm text-white truncate">{user.name}</div><div className="text-xs text-slate-400 truncate">{ROLE_META[user.role]?.label}</div></div><button onClick={onLogout} className="p-2 rounded-md hover:bg-slate-800"><LogOut className="w-4 h-4" /></button></>)}
+          <div className={`mt-2 pt-3 border-t border-[#F2F1EE] flex items-center gap-2.5 px-1.5 ${collapsed ? 'lg:flex-col' : ''}`}>
+            <div className={`w-10 h-10 rounded-full ${avatarBg} flex items-center justify-center text-xs font-extrabold flex-shrink-0`}>{initials(user.name)}</div>
+            <div className={`flex-1 min-w-0 ${collapsed ? 'lg:hidden' : ''}`}><div className="font-bold text-sm truncate">{user.name}</div><div className="text-xs text-[#8B8C93] truncate">{ROLE_META[user.role]?.label}</div></div>
+            <button onClick={onLogout} aria-label="Log out" title="Log out" className="w-9 h-9 rounded-xl bg-[#F2F1EE] hover:bg-[#FFE7DB] flex items-center justify-center flex-shrink-0"><LogOut className="w-4 h-4" /></button>
           </div>
         </div>
       </aside>
@@ -387,48 +364,103 @@ function StudentHome({ user, stats, goTo }) {
   const m = stats.mySummary || {};
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const [myAsg, setMyAsg] = useState([]);
+  useEffect(() => { if (can(user, 'assignments.view')) api('/assignments/my').then(r => setMyAsg(r.assignments || [])).catch(() => {}); }, []);
+  const pendingAsg = myAsg.filter(a => !a.mySubmission).sort((x, y) => String(x.dueDate).localeCompare(String(y.dueDate)));
+  const feesClear = m.showFees ? (m.totalFee > 0 && m.pending <= 0) : null;
+  const asgDone = (m.assignmentsTotal || 0) > 0 && (m.assignmentsSubmitted || 0) >= (m.assignmentsTotal || 0);
+  const steps = [
+    { label: 'Enrolled', sub: m.batchName || 'Welcome aboard', done: true, icon: GraduationCap },
+    { label: 'Learning', sub: `${m.lessonsDone || 0} lessons done`, done: (m.lessonsDone || 0) > 0, icon: PlayCircle, go: 'lms' },
+    { label: 'Assignments', sub: `${m.assignmentsSubmitted || 0}/${m.assignmentsTotal || 0} submitted`, done: asgDone, icon: ClipboardList, go: 'assignments' },
+    ...(m.showFees ? [{ label: 'Fees', sub: feesClear ? 'All paid' : `${formatINR(m.pending)} pending`, done: feesClear, icon: IndianRupee, go: 'fees' }] : []),
+    { label: 'Certificate', sub: 'After course completion', done: false, icon: Award, locked: true },
+  ];
+  const currentIdx = Math.max(0, steps.findIndex(st => !st.done));
+  const level = Math.floor((m.xp || 0) / 100) + 1;
+  const xpInLevel = (m.xp || 0) % 100;
+
   return (
-    <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-orange-900 p-6 md:p-8 text-white">
-        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-orange-500/30 blur-3xl" />
-        <div className="relative z-10">
-          <h1 className="text-3xl md:text-4xl font-black">{greeting}, {user.name.split(' ')[0]} 👋</h1>
-          <p className="text-slate-300 mt-1">{m.course || 'Your course'}{m.batchName ? ` · ${m.batchName}` : ''}{m.mentorName ? ` · Mentor: ${m.mentorName}` : ''}</p>
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 rounded-[28px] bg-white p-6 md:p-8 flex flex-col justify-between gap-6 min-h-[220px]">
+          <div>
+            <span className="inline-flex items-center gap-2 text-xs font-extrabold bg-[#FFF0E9] text-[#8A3414] rounded-full px-3 py-1.5"><span className="w-1.5 h-1.5 rounded-full bg-[#EE5A28]" />{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+            <h1 className="mt-4 text-3xl md:text-[44px] font-extrabold tracking-[-0.04em] leading-[1.02]">{greeting}, {user.name.split(' ')[0]}.</h1>
+            <p className="text-[#6E6F76] mt-2 text-[15px]">{m.course || 'Your course'}{m.batchName ? ` · ${m.batchName}` : ''}{m.mentorName ? ` · Mentor: ${m.mentorName}` : ''}</p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {canOpen(user, 'lms') && <Button onClick={() => goTo('lms')} className="bg-[#EE5A28] hover:bg-[#D94A1A] h-11 px-6"><PlayCircle className="w-4 h-4" /> Continue learning</Button>}
+            {canOpen(user, 'assignments') && <Button variant="outline" onClick={() => goTo('assignments')} className="h-11 px-5"><ClipboardList className="w-4 h-4" /> My assignments</Button>}
+          </div>
+        </div>
+        <button onClick={() => canOpen(user, 'community') && goTo('community')} className="text-left rounded-[28px] bg-[#17181C] text-white p-6 md:p-7 relative overflow-hidden flex flex-col justify-between min-h-[220px]">
+          <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-20 -top-20" />
+          <div className="relative flex items-center justify-between"><span className="text-[11px] font-extrabold tracking-[0.2em] text-[#A9AAB1]">YOUR LEVEL</span><Trophy className="w-5 h-5 text-[#FFC93C]" /></div>
+          <div className="relative"><div className="text-6xl font-extrabold tracking-[-0.05em] leading-none">L{level}</div><div className="mt-2 text-sm text-[#A9AAB1] font-semibold">{m.xp || 0} XP earned</div></div>
+          <div className="relative"><div className="h-2.5 rounded-full bg-white/10 overflow-hidden"><div className="h-full rounded-full bg-[#EE5A28]" style={{ width: `${xpInLevel}%` }} /></div><div className="mt-2 text-[11px] font-bold text-[#8B8C93]">{100 - xpInLevel} XP to level {level + 1}</div></div>
+        </button>
+      </div>
+
+      <div className="rounded-[28px] bg-white p-6 md:p-7">
+        <div className="flex items-center justify-between mb-5"><div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#A3A4AA]">YOUR JOURNEY</div><div className="text-lg font-extrabold tracking-tight mt-1">Zero → Skill roadmap</div></div><span className="text-xs font-extrabold bg-[#F2F1EE] rounded-full px-3 py-1.5">Step {Math.min(currentIdx + 1, steps.length)} of {steps.length}</span></div>
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+          {steps.map((st, i) => {
+            const current = i === currentIdx && !st.done;
+            return (
+              <button key={st.label} disabled={!st.go || !canOpen(user, st.go)} onClick={() => st.go && goTo(st.go)} className="text-left group disabled:cursor-default self-start min-w-0">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${st.done ? 'bg-[#1F8A5B] text-white' : current ? 'bg-[#EE5A28] text-white ring-4 ring-[#FFE7DB]' : 'bg-[#F2F1EE] text-[#A3A4AA]'}`}>{st.done ? <CheckCircle2 className="w-4 h-4" /> : st.locked ? <Lock className="w-4 h-4" /> : <st.icon className="w-4 h-4" />}</span>
+                  {i < steps.length - 1 && <span className={`h-1 flex-1 rounded-full ${st.done ? 'bg-[#1F8A5B]' : 'bg-[#F2F1EE]'}`} />}
+                </div>
+                <div className={`text-sm font-extrabold ${st.done || current ? 'text-[#17181C]' : 'text-[#8B8C93]'}`}>{st.label}</div>
+                <div className="text-xs text-[#8B8C93] mt-0.5 hidden sm:block truncate">{st.sub}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {m.showFees && (
-          <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('fees')}>
-            <CardContent className="p-5">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-lg"><Wallet className="w-5 h-5" /></div>
-              <div className="mt-3 text-2xl md:text-3xl font-black text-rose-600">{formatINR(m.pending)}</div>
-              <div className="text-xs text-slate-500 font-medium">My Pending Fees</div>
-              {m.nextDue && <div className="text-[11px] text-slate-500 mt-1">Next: {formatINR(m.nextDue.amount)} due {m.nextDue.dueDate}</div>}
-            </CardContent>
-          </Card>
+          <button onClick={() => goTo('fees')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
+            <span className="w-10 h-10 rounded-2xl bg-[#FDE8E8] text-[#B42318] flex items-center justify-center"><Wallet className="w-5 h-5" /></span>
+            <div className={`mt-4 text-2xl md:text-3xl font-extrabold tracking-tight ${m.pending > 0 ? 'text-[#B42318]' : 'text-[#1F7A50]'}`}>{formatINR(m.pending)}</div>
+            <div className="text-xs text-[#6E6F76] font-bold mt-0.5">My pending fees</div>
+            {m.nextDue && <div className="text-[11px] text-[#8B8C93] mt-1.5">Next: {formatINR(m.nextDue.amount)} · due {m.nextDue.dueDate}</div>}
+          </button>
         )}
-        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('assignments')}>
-          <CardContent className="p-5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-lg"><ClipboardList className="w-5 h-5" /></div>
-            <div className="mt-3 text-2xl md:text-3xl font-black">{m.assignmentsSubmitted || 0}/{m.assignmentsTotal || 0}</div>
-            <div className="text-xs text-slate-500 font-medium">Assignments submitted</div>
-          </CardContent>
-        </Card>
-        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('lms')}>
-          <CardContent className="p-5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-400 to-indigo-500 text-white flex items-center justify-center shadow-lg"><PlayCircle className="w-5 h-5" /></div>
-            <div className="mt-3 text-2xl md:text-3xl font-black">{m.lessonsDone || 0}</div>
-            <div className="text-xs text-slate-500 font-medium">Lessons completed</div>
-          </CardContent>
-        </Card>
-        <Card className="rounded-2xl border-0 shadow-sm cursor-pointer hover:shadow-lg transition" onClick={() => goTo('community')}>
-          <CardContent className="p-5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 text-white flex items-center justify-center shadow-lg"><Trophy className="w-5 h-5" /></div>
-            <div className="mt-3 text-2xl md:text-3xl font-black">{m.xp || 0}</div>
-            <div className="text-xs text-slate-500 font-medium">XP points</div>
-          </CardContent>
-        </Card>
+        <button onClick={() => goTo('assignments')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
+          <span className="w-10 h-10 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center"><ClipboardList className="w-5 h-5" /></span>
+          <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.assignmentsSubmitted || 0}<span className="text-[#A3A4AA]">/{m.assignmentsTotal || 0}</span></div>
+          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">Assignments submitted</div>
+        </button>
+        <button onClick={() => goTo('lms')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
+          <span className="w-10 h-10 rounded-2xl bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center"><PlayCircle className="w-5 h-5" /></span>
+          <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.lessonsDone || 0}</div>
+          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">Lessons completed</div>
+        </button>
+        <button onClick={() => goTo('community')} className="text-left rounded-3xl bg-white p-5 hover:-translate-y-0.5 transition">
+          <span className="w-10 h-10 rounded-2xl bg-[#E6F4EC] text-[#1F7A50] flex items-center justify-center"><Trophy className="w-5 h-5" /></span>
+          <div className="mt-4 text-2xl md:text-3xl font-extrabold tracking-tight">{m.xp || 0}</div>
+          <div className="text-xs text-[#6E6F76] font-bold mt-0.5">XP points</div>
+        </button>
       </div>
+
+      {pendingAsg.length > 0 && (
+        <div className="rounded-[28px] bg-white p-6">
+          <div className="flex items-center justify-between mb-3"><div className="text-lg font-extrabold tracking-tight">Up next</div><button onClick={() => goTo('assignments')} className="text-xs font-extrabold text-[#EE5A28] flex items-center gap-1">All assignments <ArrowRight className="w-3.5 h-3.5" /></button></div>
+          <div className="divide-y divide-[#F2F1EE]">
+            {pendingAsg.slice(0, 4).map(a => (
+              <button key={a.id} onClick={() => goTo('assignments')} className="w-full flex items-center gap-4 py-3 text-left">
+                <span className="w-10 h-10 rounded-2xl bg-[#F2F1EE] flex items-center justify-center flex-shrink-0"><FileText className="w-4 h-4" /></span>
+                <span className="flex-1 min-w-0"><span className="block font-bold text-sm truncate">{a.title}</span><span className="block text-xs text-[#8B8C93] truncate">{a.batchName || 'Assignment'}{a.maxScore ? ` · ${a.maxScore} pts` : ''}</span></span>
+                {a.dueDate && <span className="text-xs font-extrabold bg-[#FFF0E9] text-[#B4401A] rounded-full px-3 py-1 flex-shrink-0">Due {a.dueDate}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -904,7 +936,7 @@ function Students({ currentUser }) {
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {batches.map(b => { const count = students.filter(s => s.batchId === b.id).length; return (
                 <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group">
-                  <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-400 to-orange-600 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="text-xs text-slate-500 mt-0.5">Mentor: {b.facultyName || '—'}</div><div className="flex items-center justify-between mt-3"><div className="flex items-center gap-1 text-sm"><GraduationCap className="w-4 h-4 text-orange-500" /><span className="font-bold">{count}</span><span className="text-slate-500">students</span></div><ChevronRight className="w-4 h-4 text-slate-400" /></div></CardContent></Card>
+                  <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-orange-600 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="text-xs text-slate-500 mt-0.5">Mentor: {b.facultyName || '—'}</div><div className="flex items-center justify-between mt-3"><div className="flex items-center gap-1 text-sm"><GraduationCap className="w-4 h-4 text-orange-500" /><span className="font-bold">{count}</span><span className="text-slate-500">students</span></div><ChevronRight className="w-4 h-4 text-slate-400" /></div></CardContent></Card>
                 </button>
               );})}
               {unassigned.length > 0 && (<button onClick={() => setOpenBatchId('__unassigned__')} className="text-left group"><Card className="rounded-2xl border-2 border-dashed hover:shadow-md transition overflow-hidden"><div className="h-24 bg-slate-100 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-slate-300" /></div><CardContent className="p-4"><div className="font-bold text-lg">Unassigned</div><div className="text-xs text-slate-500 mt-0.5">No batch</div><div className="mt-3 text-sm"><span className="font-bold">{unassigned.length}</span> <span className="text-slate-500">students</span></div></CardContent></Card></button>)}
@@ -1139,7 +1171,7 @@ function Admissions({ currentUser }) {
             {months.map(m => (
               <button key={m.key} onClick={() => setActiveMonth(m.key)} className="text-left group">
                 <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden">
-                  <div className="h-24 bg-gradient-to-br from-orange-400 to-red-500 relative">
+                  <div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative">
                     <Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                     <div className="absolute top-4 left-4 text-white/90 text-xs font-semibold uppercase tracking-wider">{m.key}</div>
                   </div>
@@ -1906,7 +1938,7 @@ function Fees({ currentUser }) {
             <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-lg">Batch Folders</h3><Button variant="outline" size="sm" onClick={() => setOpenBatchId('__all__')}>Show All Fees</Button></div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {batches.map(b => (
-                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-400 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div></CardContent></Card></button>
+                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div></CardContent></Card></button>
               ))}
             </div>
           </div>
@@ -2808,7 +2840,7 @@ function ExpensesPanel({ currentUser }) {
             {months.map(m => (
               <button key={m.key} onClick={() => setActiveMonth(m.key)} className="text-left group">
                 <Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden">
-                  <div className="h-24 bg-gradient-to-br from-red-400 via-orange-500 to-amber-500 relative">
+                  <div className="h-24 bg-gradient-to-br from-orange-500 via-orange-500 to-amber-500 relative">
                     <Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" />
                     <div className="absolute top-4 left-4 text-white/90 text-xs font-semibold uppercase tracking-wider">{m.key}</div>
                   </div>
@@ -3019,7 +3051,7 @@ function Courses({ currentUser }) {
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
         {courses.map(c => (
           <Card key={c.id} className="rounded-2xl border-0 shadow-sm hover:shadow-lg transition overflow-hidden">
-            <div className="h-28 bg-gradient-to-br from-orange-400 via-orange-500 to-red-500 relative"><Library className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div>
+            <div className="h-28 bg-gradient-to-br from-orange-500 via-orange-500 to-red-500 relative"><Library className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div>
             <CardContent className="p-5">
               <div className="flex items-start justify-between"><div className="font-bold text-lg leading-tight">{c.name}</div>{isAdmin && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500" onClick={() => del(c.id)}><Trash2 className="w-3.5 h-3.5" /></Button>}</div>
               <div className="text-sm text-slate-500 mt-2 line-clamp-2">{c.description}</div>
@@ -3080,7 +3112,7 @@ function LMS({ currentUser }) {
     <div className="space-y-4">
       <div><h1 className="text-3xl font-bold">Learning Management System</h1><p className="text-slate-500">Select a course to manage modules & lessons</p></div>
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-400 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div><div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div><div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">Enter Course <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
+        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-2xl border-0 shadow-sm hover:shadow-xl transition group-hover:-translate-y-1 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-500 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div><div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div><div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">Enter Course <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
       </div>
     </div>
   );
@@ -3741,20 +3773,20 @@ function App() {
     }
   }, [user]);
   const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard'); };
-  if (booting) return <div className="min-h-screen flex items-center justify-center text-slate-500">Loading...</div>;
+  if (booting) return <div className="min-h-screen flex items-center justify-center bg-[#F2F1EE]"><div className="flex items-center gap-3 text-sm font-bold text-[#6E6F76]"><span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse" />Loading Zero to Skill…</div></div>;
   if (!user) return <LoginScreen onLogin={setUser} />;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#F2F1EE] text-[#17181C]">
       <div className="flex">
         <Sidebar user={user} active={active} setActive={setActive} onLogout={logout} open={sidebarOpen} setOpen={setSidebarOpen} collapsed={collapsed} setCollapsed={setCollapsed} />
         <main className="flex-1 min-w-0">
-          <header className="lg:hidden sticky top-0 z-20 bg-white border-b px-4 py-3 flex items-center justify-between">
-            <button onClick={() => setSidebarOpen(true)}><Menu className="w-5 h-5" /></button>
-            <div className="font-bold">Zero to Skill</div>
-            <div className="w-5" />
+          <header className="lg:hidden sticky top-0 z-20 bg-[#F2F1EE]/90 backdrop-blur px-4 py-3 flex items-center justify-between">
+            <button onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="w-10 h-10 rounded-xl bg-white flex items-center justify-center"><Menu className="w-5 h-5" /></button>
+            <div className="flex items-center gap-2 font-extrabold tracking-tight"><Image src="/logo.png" alt="" width={28} height={28} className="rounded-lg" />Zero to Skill</div>
+            <div className="w-10" />
           </header>
-          <div className="p-4 md:p-6 lg:p-8">
+          <div className="p-4 md:p-6 lg:p-8 lg:pl-6 max-w-[1500px]">
             {!canOpen(user, active) && <div className="text-center py-24 text-slate-500"><Lock className="w-10 h-10 mx-auto mb-3 text-slate-300" />You do not have access to this section.</div>}
             {canOpen(user, active) && <>
             {active === 'dashboard' && <Dashboard user={user} goTo={setActive} />}
