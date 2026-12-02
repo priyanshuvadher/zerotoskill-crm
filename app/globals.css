@@ -147,7 +147,7 @@ code {
 .zts-grid { background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 56px 56px; -webkit-mask-image: radial-gradient(ellipse at 30% 40%, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse at 30% 40%, #000 30%, transparent 75%); }
 .zts-outline { color: transparent; -webkit-text-stroke: 2px rgba(255,255,255,.9); }
 .zts-extrude { text-shadow: 1px 1px 0 #000, 2px 2px 0 #000, 3px 3px 0 #000, 4px 4px 0 #000, 5px 5px 0 #000, 6px 6px 0 #000, 7px 7px 0 #000, 8px 8px 0 #000, 9px 9px 0 #000, 10px 10px 0 #000; -webkit-text-stroke: 2px #000; }
-.zts-bar { background: repeating-linear-gradient(-45deg, #F15A24 0 10px, #ff7a45 10px 20px); background-size: 28px 28px; animation: zts-stripes .8s linear infinite; box-shadow: 0 0 18px rgba(241,90,36,.6); }
+.zts-bar { background: repeating-linear-gradient(-45deg, #EE5A28 0 10px, #FF7E4F 10px 20px); background-size: 28px 28px; animation: zts-stripes .8s linear infinite; }
 @keyframes zts-stripes { to { background-position: 28px 0; } }
 @keyframes zts-marquee { to { transform: translateX(-50%); } }
 @keyframes zts-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
@@ -167,3 +167,4 @@ h1, h2, h3, .font-black, .font-extrabold { letter-spacing: -0.025em; }
 .zts-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
 .zts-scroll::-webkit-scrollbar-thumb { background: #D3D1CB; border-radius: 99px; }
 ::selection { background: #FFE7DB; color: #17181C; }
+.h-24[class*="bg-gradient-to-"], .h-28[class*="bg-gradient-to-"] { background-image: radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1.2px), linear-gradient(var(--tw-gradient-from), var(--tw-gradient-from)) !important; background-size: 14px 14px, auto; }
