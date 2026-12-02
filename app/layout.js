@@ -1,3 +1,8 @@
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource/hind-vadodara/400.css';
+import '@fontsource/hind-vadodara/500.css';
+import '@fontsource/hind-vadodara/600.css';
+import '@fontsource/hind-vadodara/700.css';
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
 

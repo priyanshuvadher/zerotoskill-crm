@@ -63,6 +63,22 @@ const api = async (path, opts = {}) => {
 };
 
 const formatINR = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
+// Dates are stored as YYYY-MM-DD. Show them as "06 Jul 2026" so the year is never ambiguous.
+const fmtDay = (d) => {
+  if (!d) return '—';
+  const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(d);
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${m[3]} ${months[Number(m[2]) - 1]} ${m[1]}`;
+};
+// Local (India) calendar date as YYYY-MM-DD. toISOString() would give yesterday's date before 05:30 IST.
+const localISO = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const addMonthsLocal = (iso, months) => {
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const lastDay = new Date(y, m - 1 + months + 1, 0).getDate();
+  return localISO(new Date(y, m - 1 + months, Math.min(d, lastDay)));
+};
+
 const initials = (name) => (name || '').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
 // Which sidebar page a user may open (decided by Super Admin in Roles & Permissions)
@@ -107,52 +123,159 @@ function openWhatsApp(phone, message) {
 }
 
 // ---------------- LOGIN ----------------
+// The brand promise drawn as a route: a big "0" at the start, real course skills as stickers along a dashed path,
+// "Job-ready" at the end. Hard black offset shadows echo the extruded letters in the Zero to Skill logo.
+const ZTS = { orange: '#F15A22', marigold: '#FFC93C', ink: '#000000', leaf: '#1E9E6A', grid: '#E7E4F2', paper: '#FFFFFF' };
+const DISPLAY = "'Bricolage Grotesque Variable', 'Hind Vadodara', system-ui, sans-serif";
+const BODY = "'Hind Vadodara', system-ui, sans-serif";
+// Stops along the route, in a 600 × 560 coordinate box (start → finish)
+const SKILL_STOPS = [
+  { x: 175, y: 420, label: 'Meta Ads', tone: 'white' },
+  { x: 290, y: 345, label: 'SEO', tone: 'marigold' },
+  { x: 170, y: 255, label: 'Reels & content', tone: 'white' },
+  { x: 300, y: 175, label: 'Canva + AI', tone: 'marigold' },
+  { x: 445, y: 235, label: 'Google Ads', tone: 'white' },
+  { x: 420, y: 110, label: 'Freelancing', tone: 'white' },
+  { x: 500, y: 40, label: 'Job-ready', tone: 'orange' },
+];
+const ZERO_AT = { x: 62, y: 490 };   // centre of the big "0"
+const ROUTE_START = { x: 112, y: 452 }; // the route leaves from the zero's upper-right edge
+// Smooth curve through the stops (Catmull-Rom turned into cubic Béziers)
+function routePath(points) {
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i], p1 = points[i], p2 = points[i + 1], p3 = points[i + 2] || p2;
+    const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+    const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+    d += ` C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function SkillRoute() {
+  const pts = [ROUTE_START, ...SKILL_STOPS];
+  const d = routePath(pts);
+  const chip = (tone) => tone === 'orange'
+    ? { background: ZTS.orange, color: '#fff' }
+    : tone === 'marigold' ? { background: ZTS.marigold, color: ZTS.ink } : { background: '#fff', color: ZTS.ink };
+  return (
+    <div className="zts-route relative w-full" style={{ aspectRatio: '600 / 560' }} aria-hidden="true">
+      <svg viewBox="0 0 600 560" className="absolute inset-0 w-full h-full overflow-visible">
+        <path d={d} fill="none" stroke={ZTS.ink} strokeOpacity="0.12" strokeWidth="14" strokeLinecap="round" />
+        <path className="zts-route-line" d={d} fill="none" stroke={ZTS.ink} strokeWidth="3" strokeLinecap="round" strokeDasharray="2 12" pathLength="1000" />
+      </svg>
+      {/* Start: the zero */}
+      <div className="absolute" style={{ left: `${(ZERO_AT.x / 600) * 100}%`, top: `${(ZERO_AT.y / 560) * 100}%`, transform: 'translate(-50%, -55%)' }}>
+        <span className="block leading-none select-none" style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: 'clamp(96px, 11vw, 160px)', color: ZTS.orange, WebkitTextStroke: '3px #000', textShadow: '7px 7px 0 #000' }}>0</span>
+      </div>
+      {SKILL_STOPS.map((s, i) => (
+        <div key={s.label} className="zts-stop absolute" style={{ left: `${(s.x / 600) * 100}%`, top: `${(s.y / 560) * 100}%`, animationDelay: `${450 + i * 140}ms` }}>
+          <span className="absolute w-3.5 h-3.5 -left-[7px] -top-[7px] rounded-full border-2 border-black" style={{ background: s.tone === 'orange' ? ZTS.orange : '#fff' }} />
+          <div className="absolute left-3 top-0 -translate-y-1/2">
+            <span className={`block whitespace-nowrap border-2 border-black rounded-full px-3 py-1 ${s.tone === 'orange' ? 'text-base' : 'text-sm'}`}
+              style={{ ...chip(s.tone), fontFamily: DISPLAY, fontWeight: s.tone === 'orange' ? 800 : 600, boxShadow: '3px 3px 0 #000', transform: `rotate(${i % 2 ? 2 : -3}deg)` }}>
+              {s.label}
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function LoginScreen({ onLogin }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => { api('/seed').catch(() => {}); }, []);
 
   const submit = async (e) => {
     e.preventDefault();
-    setLoading(true);
+    setLoading(true); setError('');
     try {
-      const r = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      const r = await api('/auth/login', { method: 'POST', body: JSON.stringify({ email: email.trim(), password }) });
       localStorage.setItem('token', r.token);
       localStorage.setItem('user', JSON.stringify(r.user));
       requestNotifPermission();
       onLogin(r.user);
-    } catch (e) { toast.error(e.message); }
+    } catch (e) {
+      setError(e.message === 'Invalid credentials' ? "That email and password don't match. Check for typos, or ask your counselor to reset your password." : e.message);
+    }
     setLoading(false);
   };
 
+  const inputCls = 'w-full h-12 rounded-xl border-2 border-black bg-white px-4 text-base text-black placeholder:text-slate-400 outline-none transition focus-visible:shadow-[3px_3px_0_#F15A22] focus-visible:-translate-x-px focus-visible:-translate-y-px';
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-100 via-orange-50 to-white p-4 relative overflow-hidden">
-      <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-orange-400/30 blur-3xl" />
-      <div className="absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-orange-300/30 blur-3xl" />
-      <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden grid md:grid-cols-2 relative z-10">
-        <div className="relative bg-gradient-to-br from-orange-500 via-orange-600 to-red-600 p-10 flex flex-col justify-between overflow-hidden min-h-[500px]">
-          <div className="absolute -top-10 -right-10 w-64 h-64 rounded-full bg-white/10 blur-2xl" />
-          <div className="absolute -bottom-16 -left-10 w-72 h-72 rounded-full bg-black/20 blur-3xl" />
-          <div className="relative z-10"><div className="bg-white rounded-2xl p-3 inline-block shadow-lg"><Image src="/logo.png" alt="Zero to Skill" width={140} height={80} className="h-16 w-auto" /></div></div>
-          <div className="relative z-10 text-white">
-            <div className="text-4xl md:text-5xl font-black leading-tight">We Don't Just Teach.<br/><span className="bg-gradient-to-r from-white to-orange-200 bg-clip-text text-transparent">We Transform.</span></div>
+    <div className="min-h-screen relative overflow-hidden" style={{ fontFamily: BODY, background: ZTS.paper, backgroundImage: `linear-gradient(${ZTS.grid} 1px, transparent 1px), linear-gradient(90deg, ${ZTS.grid} 1px, transparent 1px)`, backgroundSize: '28px 28px' }}>
+      <style>{`
+        .zts-route-line { stroke-dashoffset: 0; }
+        .zts-stop { opacity: 1; }
+        @media (prefers-reduced-motion: no-preference) {
+          .zts-route-line { animation: zts-draw 1.6s cubic-bezier(.6,.1,.2,1) both; }
+          .zts-stop { animation: zts-pop .45s cubic-bezier(.3,1.6,.5,1) both; }
+        }
+        @keyframes zts-draw { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+        @keyframes zts-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
+      `}</style>
+
+      <div className="relative mx-auto max-w-6xl min-h-screen grid lg:grid-cols-[1.15fr_1fr] gap-6 lg:gap-12 px-5 sm:px-8 py-6 lg:py-10 items-center">
+        {/* Left: the route from zero to skill */}
+        <section className="flex flex-col h-full">
+          <Image src="/logo.png" alt="Zero to Skill" width={160} height={160} priority className="w-24 sm:w-28 h-auto -ml-2 mix-blend-multiply" />
+          <div className="hidden lg:block flex-1 min-h-0 mt-2"><SkillRoute /></div>
+          <h1 className="mt-4 lg:mt-0 text-[34px] sm:text-5xl leading-[1.02] text-black max-w-[14ch]" style={{ fontFamily: DISPLAY, fontWeight: 800, letterSpacing: '-0.02em' }}>
+            Every expert started at zero.
+          </h1>
+          <p className="mt-3 text-slate-700 text-base sm:text-lg max-w-[46ch]">Your classes, lessons, assignments and fees are all here. Log in and pick up where you left off.</p>
+          {/* Mobile: compact skill stickers instead of the full route */}
+          <div className="lg:hidden flex flex-wrap gap-2 mt-4" aria-hidden="true">
+            {SKILL_STOPS.map((s, i) => (
+              <span key={s.label} className="border-2 border-black rounded-full px-3 py-0.5 text-sm" style={{ fontFamily: DISPLAY, fontWeight: 600, boxShadow: '2px 2px 0 #000', background: s.tone === 'orange' ? ZTS.orange : s.tone === 'marigold' ? ZTS.marigold : '#fff', color: s.tone === 'orange' ? '#fff' : '#000', transform: `rotate(${i % 2 ? 1.5 : -1.5}deg)` }}>{s.label}</span>
+            ))}
           </div>
-        </div>
-        <div className="p-10 md:p-12 flex flex-col justify-center">
-          <div className="mb-6 md:hidden"><Image src="/logo.png" alt="Zero to Skill" width={100} height={60} className="h-12 w-auto" /></div>
-          <h2 className="text-3xl md:text-4xl font-bold text-slate-900">Welcome back</h2>
-          <p className="text-slate-500 mt-2">Access your dashboard, manage students, and grow your institute — all in one place.</p>
-          <form onSubmit={submit} className="space-y-4 mt-8">
-            <div className="space-y-1.5"><Label className="font-semibold text-slate-700">Your email</Label><Input type="email" value={email} onChange={e => setEmail(e.target.value)} required className="h-12 rounded-xl" /></div>
-            <div className="space-y-1.5"><Label className="font-semibold text-slate-700">Password</Label>
-              <div className="relative"><Input type={showPw ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} required className="h-12 rounded-xl pr-12" /><button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">{showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button></div>
-            </div>
-            <Button type="submit" disabled={loading} className="w-full h-12 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white rounded-xl text-base font-semibold shadow-lg shadow-orange-500/30">{loading ? 'Signing in...' : 'Get Started →'}</Button>
-          </form>
-        </div>
+        </section>
+
+        {/* Right: the form */}
+        <section className="w-full max-w-md lg:justify-self-end mb-4">
+          <div className="bg-white border-2 border-black rounded-[28px] p-6 sm:p-9" style={{ boxShadow: '10px 10px 0 #000' }}>
+            <p className="text-lg text-black" lang="gu" style={{ fontWeight: 600 }}>કેમ છો!</p>
+            <h2 className="mt-1 text-4xl text-black" style={{ fontFamily: DISPLAY, fontWeight: 800, letterSpacing: '-0.02em' }}>Welcome back</h2>
+            <p className="mt-2 text-slate-600" lang="gu">ચાલો, આજે એક નવી skill શીખીએ.</p>
+
+            <form onSubmit={submit} className="mt-7 space-y-5" noValidate={false}>
+              <div className="space-y-1.5">
+                <label htmlFor="zts-email" className="block text-[15px] text-black" style={{ fontWeight: 600 }}>Email</label>
+                <input id="zts-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required
+                  value={email} onChange={e => setEmail(e.target.value)} placeholder="the email you gave at admission" className={inputCls} />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="zts-password" className="block text-[15px] text-black" style={{ fontWeight: 600 }}>Password</label>
+                <div className="relative">
+                  <input id="zts-password" type={showPw ? 'text' : 'password'} autoComplete="current-password" required
+                    value={password} onChange={e => setPassword(e.target.value)} className={`${inputCls} pr-12`} />
+                  <button type="button" onClick={() => setShowPw(v => !v)} aria-label={showPw ? 'Hide password' : 'Show password'} aria-pressed={showPw}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 hover:text-black focus-visible:outline-2 focus-visible:outline-black">
+                    {showPw ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+
+              {error && <p role="alert" className="text-sm rounded-xl border-2 border-black px-3 py-2" style={{ background: '#FFE9E0', color: '#7A1E00' }}>{error}</p>}
+
+              <button type="submit" disabled={loading}
+                className="w-full h-13 py-3.5 rounded-xl border-2 border-black text-white text-lg transition active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-70 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-black hover:-translate-x-px hover:-translate-y-px"
+                style={{ background: ZTS.orange, boxShadow: '4px 4px 0 #000', fontFamily: DISPLAY, fontWeight: 700 }}>
+                {loading ? 'Logging in…' : 'Log in'}
+              </button>
+            </form>
+
+            <p className="mt-6 text-sm text-slate-600">Forgot your password? Ask your counselor or the front desk to reset it for you.</p>
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -283,7 +406,7 @@ function StudentHome({ user, stats, goTo }) {
               <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-rose-400 to-pink-500 text-white flex items-center justify-center shadow-lg"><Wallet className="w-5 h-5" /></div>
               <div className="mt-3 text-2xl md:text-3xl font-black text-rose-600">{formatINR(m.pending)}</div>
               <div className="text-xs text-slate-500 font-medium">My Pending Fees</div>
-              {m.nextDue && <div className="text-[11px] text-slate-500 mt-1">Next: {formatINR(m.nextDue.amount)} due {m.nextDue.dueDate}</div>}
+              {m.nextDue && <div className="text-[11px] text-slate-500 mt-1">Next: {formatINR(m.nextDue.amount)} due {fmtDay(m.nextDue.dueDate)}</div>}
             </CardContent>
           </Card>
         )}
@@ -337,7 +460,7 @@ function MyFees() {
             <Table>
               <TableHeader className="bg-slate-50"><TableRow><TableHead>Installment</TableHead><TableHead>Due Date</TableHead><TableHead>Amount</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
               <TableBody>{(f.installments || []).map((i, idx) => (
-                <TableRow key={idx}><TableCell className="text-sm">{i.label}</TableCell><TableCell className="text-sm">{i.dueDate}</TableCell><TableCell className="font-semibold">{formatINR(i.amount)}</TableCell><TableCell>{i.paid ? <Badge className="bg-emerald-100 text-emerald-800 border-0">Paid {i.paidDate || ''}</Badge> : <Badge className="bg-red-100 text-red-800 border-0">Pending</Badge>}</TableCell></TableRow>
+                <TableRow key={idx}><TableCell className="text-sm">{i.label}</TableCell><TableCell className="text-sm">{fmtDay(i.dueDate)}</TableCell><TableCell className="font-semibold">{formatINR(i.amount)}</TableCell><TableCell>{i.paid ? <Badge className="bg-emerald-100 text-emerald-800 border-0">Paid {i.paidDate ? fmtDay(i.paidDate) : ''}</Badge> : <Badge className="bg-red-100 text-red-800 border-0">Pending</Badge>}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </CardContent>
@@ -1630,6 +1753,64 @@ function ReceiptView({ receipt, onClose }) {
 }
 
 // ---------------- FEES ----------------
+// Super Admin tool: older fee schedules were built from a fixed 15-Jun-2025 start, so 2026 students show 2025 due dates.
+// Shows exactly what will change, then fixes only the due dates (amounts, paid status and receipts stay as they are).
+function FeeDateFixBanner({ onFixed }) {
+  const [plans, setPlans] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const check = () => api('/fees/date-fix').then(r => setPlans(r.plans || [])).catch(() => setPlans([]));
+  useEffect(() => { check(); }, []);
+  if (!plans || !plans.length) return null;
+  const apply = async () => {
+    setSaving(true);
+    try {
+      const r = await api('/fees/date-fix', { method: 'POST', body: JSON.stringify({}) });
+      notify('Due dates corrected', `${r.updated} fee schedule(s) updated`);
+      setOpen(false); await check(); onFixed && onFixed();
+    } catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  return (
+    <>
+      <div className="flex items-center gap-3 flex-wrap rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+        <CalendarDays className="w-5 h-5 text-amber-700 flex-shrink-0" />
+        <div className="flex-1 min-w-[220px] text-sm text-amber-900"><b>{plans.length} fee schedule(s)</b> still show 2025 due dates for students who joined later. Review the corrected dates before saving.</div>
+        <Button size="sm" onClick={() => setOpen(true)} className="bg-amber-600 hover:bg-amber-700 text-white">Review dates</Button>
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Correct old due dates</DialogTitle>
+            <DialogDescription>Each schedule restarts from the day the student's fee was created, one installment per month. Amounts, paid status, paid dates and receipts don't change.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[55vh] overflow-y-auto space-y-3 pr-1">
+            {plans.map(p => (
+              <div key={p.feeId} className="rounded-xl border border-slate-200 p-3">
+                <div className="flex items-baseline justify-between gap-2"><div className="font-semibold">{p.studentName}</div><div className="text-xs text-slate-500">{p.batchName || 'No batch'}, joined {fmtDay(p.createdOn)}</div></div>
+                <div className="mt-2 space-y-1">
+                  {p.changes.map((c, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-center text-sm">
+                      <span className="text-slate-600 truncate">{c.label}</span>
+                      <span className="text-red-600 line-through">{fmtDay(c.from)}</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      <span className="text-emerald-700 font-semibold">{fmtDay(c.to)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button onClick={apply} disabled={saving} className="bg-orange-500 hover:bg-orange-600 text-white">{saving ? 'Saving…' : `Fix ${plans.length} schedule(s)`}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 function Fees({ currentUser }) {
   const [tab, setTab] = useState('fees'); // 'fees' | 'expenses'
   const isSuper = currentUser?.role === 'super_admin';
@@ -1736,6 +1917,7 @@ function Fees({ currentUser }) {
 
       {tab === 'expenses' && isSuper && <ExpensesPanel currentUser={currentUser} />}
       {!(tab === 'expenses' && isSuper) && <>
+      {isSuper && <FeeDateFixBanner onFixed={load} />}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {kpis.map(c => (<Card key={c.label} className="rounded-2xl border-0 shadow-sm"><CardContent className="p-5"><div className={`w-10 h-10 rounded-xl ${c.bg} ${c.text} flex items-center justify-center`}><c.icon className="w-5 h-5" /></div><div className="mt-3 text-2xl font-bold">{c.value}</div><div className="text-sm text-slate-500">{c.label}</div></CardContent></Card>))}
       </div>
@@ -1826,7 +2008,7 @@ function Fees({ currentUser }) {
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 truncate">{i.label}</div>
                             <div className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
-                              <span>Due: <b>{i.dueDate}</b></span>
+                              <span>Due: <b>{fmtDay(i.dueDate)}</b></span>
                               {i.paid && <><span>·</span><span className="text-emerald-700 font-semibold">Paid {i.paidDate}</span></>}
                               {i.paid && methMeta && <Badge className={`${methMeta.chip} border-0 text-[10px] py-0`}>{methMeta.label}</Badge>}
                               {isOverdue && <Badge className="bg-red-500 text-white border-0 text-[10px] py-0">OVERDUE</Badge>}
@@ -2244,7 +2426,7 @@ function PaymentHistory({ currentUser }) {
                   <tr key={p.id} className={`border-b transition ${isPending ? 'bg-red-50/40 hover:bg-red-50' : 'hover:bg-orange-50/40 cursor-pointer'}`} onClick={() => !isPending && openEdit(p)}>
                     <td className="px-6 py-4">
                       <div className={`font-bold text-lg ${isPending ? 'text-red-600' : 'text-slate-900'}`}>₹{Number(p.amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                      {isPending && <div className="text-[10px] text-red-500 font-bold uppercase">Due {p.dueDate || '—'}</div>}
+                      {isPending && <div className="text-[10px] text-red-500 font-bold uppercase">Due {fmtDay(p.dueDate)}</div>}
                     </td>
                     <td className="px-4 py-4"><Badge className={`${meta.chip} border-0 font-bold`}>{meta.label}</Badge></td>
                     <td className="px-4 py-4"><div className="text-sm font-semibold text-slate-700">{isPending ? <span className="text-red-500">— unpaid —</span> : (p.receiptNo || '—')}</div>{p.installmentLabel && <div className="text-xs text-slate-500">{p.installmentLabel}</div>}</td>
@@ -2427,7 +2609,7 @@ function StudentPaymentDrilldown({ studentId, onClose, allPayments, stats }) {
                       <div className="flex-1 min-w-0">
                         <div className="font-semibold text-sm truncate">{inst.label}</div>
                         <div className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
-                          <span>Due: <b>{inst.dueDate}</b></span>
+                          <span>Due: <b>{fmtDay(inst.dueDate)}</b></span>
                           {inst.paid && meta && <Badge className={`${meta.chip} border-0 text-[10px] py-0`}>{meta.label}</Badge>}
                           {inst.paid && <span className="text-emerald-700 font-semibold">Paid {inst.paidDate}</span>}
                           {isOverdue && <Badge className="bg-red-500 text-white border-0 text-[10px] py-0">OVERDUE</Badge>}
@@ -3062,11 +3244,10 @@ function FlexibleInstallmentEditor({ value, onChange, allowFullTotal = false, on
     const t = Number(value.totalAmount) || 0;
     const per = Math.floor(t / n);
     const last = t - per * (n - 1);
-    const startDate = new Date();
+    const start = localISO();
     const list = [];
     for (let i = 0; i < n; i++) {
-      const d = new Date(startDate); d.setMonth(d.getMonth() + i);
-      list.push({ amount: i === n - 1 ? last : per, dueDate: d.toISOString().slice(0,10), label: n === 1 ? 'Full Payment' : `Installment ${i+1}` });
+      list.push({ amount: i === n - 1 ? last : per, dueDate: addMonthsLocal(start, i), label: n === 1 ? 'Full Payment' : `Installment ${i+1}` });
     }
     onChange({ ...value, useCustom: true, customInstallments: list, installmentCount: n });
   };
@@ -3074,9 +3255,8 @@ function FlexibleInstallmentEditor({ value, onChange, allowFullTotal = false, on
   const remove = (i) => { const list = insts.filter((_, x) => x !== i); onChange({ ...value, customInstallments: list, useCustom: true }); };
   const add = () => {
     const last = insts[insts.length - 1];
-    const nextDate = last?.dueDate ? new Date(last.dueDate) : new Date();
-    nextDate.setMonth(nextDate.getMonth() + 1);
-    onChange({ ...value, useCustom: true, customInstallments: [...insts, { amount: 0, dueDate: nextDate.toISOString().slice(0,10), label: `Installment ${insts.length + 1}` }] });
+    const nextDue = last?.dueDate ? addMonthsLocal(last.dueDate, 1) : localISO();
+    onChange({ ...value, useCustom: true, customInstallments: [...insts, { amount: 0, dueDate: nextDue, label: `Installment ${insts.length + 1}` }] });
   };
 
   return (

@@ -59,23 +59,62 @@ function safeUser(u, ctx) {
   return rest;
 }
 
-function buildInstallments(total, count, startDate = '2025-06-15') {
+// ---------------- DATES (India time) ----------------
+// The server runs in UTC, so "today" must be computed for Asia/Kolkata,
+// otherwise anything saved between 00:00 and 05:30 IST lands on yesterday.
+function istDate(input) {
+  const d = input ? new Date(input) : new Date();
+  if (isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d); // YYYY-MM-DD
+}
+const todayIST = () => istDate();
+
+// Add whole months to a YYYY-MM-DD string. Clamps the day so 31 Jan + 1 month = 28/29 Feb (not 3 Mar).
+function addMonthsISO(dateStr, months) {
+  const [y, m, d] = String(dateStr).slice(0, 10).split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+function buildInstallments(total, count, startDate) {
+  const start = startDate || todayIST();
   const n = Math.max(1, Math.min(24, Number(count) || 1));
-  if (n === 1) return [{ amount: total, dueDate: startDate, paid: false, paidDate: null, label: 'Full Payment' }];
+  if (n === 1) return [{ amount: total, dueDate: start, paid: false, paidDate: null, label: 'Full Payment' }];
   const per = Math.floor(total / n);
   const last = total - per * (n - 1);
   const insts = [];
   for (let i = 0; i < n; i++) {
-    const d = new Date(startDate);
-    d.setMonth(d.getMonth() + i);
     insts.push({
       amount: i === n - 1 ? last : per,
-      dueDate: d.toISOString().slice(0, 10),
+      dueDate: addMonthsISO(start, i),
       paid: false, paidDate: null,
       label: `Installment ${i + 1}`,
     });
   }
   return insts;
+}
+
+// Old versions built every schedule from a fixed start of 15-Jun-2025, so fees created in 2026
+// show due dates in 2025. This finds those and rebuilds the dates from the day the fee was created.
+// Only dueDate strings change: amounts, paid status, paid dates and receipts are left untouched.
+function planFeeDateFix(fee) {
+  const created = istDate(fee.createdAt);
+  if (!created || !Array.isArray(fee.installments) || !fee.installments.length) return null;
+  const createdYear = created.slice(0, 4);
+  const changes = [];
+  const installments = fee.installments.map((inst, idx) => {
+    const due = String(inst.dueDate || '');
+    if (/^\d{4}-\d{2}-\d{2}/.test(due) && due.slice(0, 4) < createdYear) {
+      const next = addMonthsISO(created, idx);
+      changes.push({ label: inst.label, from: due, to: next });
+      return { ...inst, dueDate: next };
+    }
+    return inst;
+  });
+  if (!changes.length) return null;
+  return { feeId: fee.id, studentName: fee.studentName, batchName: fee.batchName || '', createdOn: created, changes, installments, dueDate: installments[installments.length - 1].dueDate };
 }
 
 function recomputeFee(fee) {
@@ -197,7 +236,7 @@ export async function GET(request, { params }) {
     if (route === 'leads/today-followups') {
       if (!can('admissions.view')) return forbidden();
       const me = ctx.me;
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayIST();
       const filter = { followupDate: { $lte: today }, status: { $nin: ['onboarded', 'confirmed'] } };
       if (me.role === 'sales_manager') filter.assignedTo = me.id;
       const leads = await db.collection('leads').find(filter, { projection: { _id: 0 } }).toArray();
@@ -230,7 +269,7 @@ export async function GET(request, { params }) {
       for (const m of managers) {
         m.leadsCount = await db.collection('leads').countDocuments({ assignedTo: m.id });
         m.convertedCount = await db.collection('leads').countDocuments({ assignedTo: m.id, status: { $in: ['confirmed', 'onboarded'] } });
-        m.pendingFollowups = await db.collection('leads').countDocuments({ assignedTo: m.id, followupDate: { $lte: new Date().toISOString().slice(0,10) }, status: { $nin: ['onboarded', 'confirmed'] } });
+        m.pendingFollowups = await db.collection('leads').countDocuments({ assignedTo: m.id, followupDate: { $lte: todayIST() }, status: { $nin: ['onboarded', 'confirmed'] } });
       }
       return ok({ managers });
     }
@@ -286,6 +325,14 @@ export async function GET(request, { params }) {
       else return forbidden();
       const fees = await db.collection('fees').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       return ok({ fees });
+    }
+
+    // Preview which fee schedules still carry the old 2025 default due dates (Super Admin only, read-only)
+    if (route === 'fees/date-fix') {
+      if (!ctx.isSuper) return forbidden();
+      const fees = await db.collection('fees').find({}, { projection: { _id: 0 } }).toArray();
+      const plans = fees.map(planFeeDateFix).filter(Boolean).map(({ installments, ...rest }) => rest);
+      return ok({ count: plans.length, plans });
     }
 
     if (route === 'fees/stats') {
@@ -412,7 +459,7 @@ export async function GET(request, { params }) {
         for (const l of leads) pipelineCount[l.status] = (pipelineCount[l.status] || 0) + 1;
         const confirmedAdmissions = (pipelineCount.confirmed || 0) + (pipelineCount.fees_pending || 0) + (pipelineCount.onboarded || 0);
         conversionRate = leads.length > 0 ? Math.round((confirmedAdmissions / leads.length) * 100) : 0;
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayIST();
         todaysFollowups = await db.collection('leads').countDocuments({ ...leadFilter, followupDate: { $lte: today }, status: { $nin: ['onboarded', 'confirmed'] } });
       }
       const days = ['Su','Mo','Tu','We','Th','Fr','Sa'];
@@ -680,7 +727,7 @@ export async function POST(request, { params }) {
       const feesMap = await getCourseFees(db);
       const useManual = can('finance.view') && manualTotal !== undefined && manualTotal !== null && manualTotal !== '' && Number(manualTotal) > 0;
       const totalAmount = useManual ? Number(manualTotal) : (feesMap[course] || 30000);
-      const installments = buildInstallments(totalAmount, installmentCount);
+      const installments = buildInstallments(totalAmount, installmentCount, todayIST());
       const fee = {
         id: uuidv4(), studentId: user.id, studentName: user.name, studentEmail: user.email,
         course, batchId: batch?.id || null, batchName: batch?.name || null,
@@ -729,7 +776,7 @@ export async function POST(request, { params }) {
       if (Array.isArray(customInstallments) && customInstallments.length) {
         insts = customInstallments.map((ci, i) => ({ amount: Number(ci.amount) || 0, dueDate: ci.dueDate, label: ci.label || `Installment ${i+1}`, paid: false, paidDate: null }));
       } else {
-        insts = buildInstallments(Number(totalAmount), installmentCount);
+        insts = buildInstallments(Number(totalAmount), installmentCount, todayIST());
       }
       const actualTotal = insts.reduce((a, i) => a + i.amount, 0);
       const fee = {
@@ -753,7 +800,7 @@ export async function POST(request, { params }) {
           if (inst.paid) continue;
           if (remaining >= inst.amount) {
             inst.paid = true;
-            inst.paidDate = new Date().toISOString().slice(0, 10);
+            inst.paidDate = todayIST();
             inst.method = mode;
             remaining -= inst.amount;
             const receiptNo = 'ZTS-' + (Date.now() + i).toString().slice(-8);
@@ -769,7 +816,7 @@ export async function POST(request, { params }) {
             });
           } else {
             // Partial payment on this installment: split it into paid + remaining
-            const paidPart = { amount: remaining, dueDate: inst.dueDate, label: inst.label + ' (partial)', paid: true, paidDate: new Date().toISOString().slice(0, 10), method: mode };
+            const paidPart = { amount: remaining, dueDate: inst.dueDate, label: inst.label + ' (partial)', paid: true, paidDate: todayIST(), method: mode };
             const remainingPart = { amount: inst.amount - remaining, dueDate: inst.dueDate, label: inst.label + ' (balance)', paid: false, paidDate: null };
             const receiptNo = 'ZTS-' + (Date.now() + i).toString().slice(-8);
             initialReceipts.push({ receiptNo, amount: paidPart.amount, installmentLabel: paidPart.label });
@@ -799,6 +846,23 @@ export async function POST(request, { params }) {
       return ok({ fee: safe, initialReceipts });
     }
 
+    // Apply the 2025 → correct-date fix (Super Admin only). Changes dueDate strings only.
+    if (route === 'fees/date-fix') {
+      if (!ctx.isSuper) return forbidden();
+      const fees = await db.collection('fees').find({}).toArray();
+      let updated = 0;
+      for (const fee of fees) {
+        const plan = planFeeDateFix(fee);
+        if (!plan) continue;
+        await db.collection('fees').updateOne(
+          { id: fee.id },
+          { $set: { installments: plan.installments, dueDate: plan.dueDate, datesFixedAt: new Date().toISOString(), datesFixedBy: ctx.me.id } }
+        );
+        updated++;
+      }
+      return ok({ updated });
+    }
+
     if (route === 'fees/pay-installment') {
       if (!can('finance.collect')) return forbidden();
       const me = ctx.me;
@@ -808,7 +872,7 @@ export async function POST(request, { params }) {
       if (!fee.installments?.[installmentIndex]) return err('Invalid installment');
       if (fee.installments[installmentIndex].paid) return err('Already paid');
       fee.installments[installmentIndex].paid = true;
-      fee.installments[installmentIndex].paidDate = new Date().toISOString().slice(0, 10);
+      fee.installments[installmentIndex].paidDate = todayIST();
       fee.installments[installmentIndex].method = method;
       const updated = recomputeFee(fee);
       await db.collection('fees').updateOne({ id: feeId }, { $set: { installments: updated.installments, paidAmount: updated.paidAmount, pendingAmount: updated.pendingAmount, status: updated.status } });
@@ -842,7 +906,7 @@ export async function POST(request, { params }) {
       const expense = {
         id: uuidv4(),
         category, amount: amt, description,
-        date: date || new Date().toISOString().slice(0, 10),
+        date: date || todayIST(),
         paidTo, paymentMode,
         createdBy: me.id, createdByName: me.name,
         createdAt: new Date().toISOString(),
@@ -1142,9 +1206,9 @@ export async function PATCH(request, { params }) {
         if (fee) {
           const total = Number(body.totalAmount || fee.totalAmount);
           const count = Number(body.installmentCount || fee.installmentCount || 3);
-          const paidLabels = (fee.installments || []).filter(i => i.paid).map(i => i.label);
-          const insts = buildInstallments(total, count);
-          for (const i of insts) if (paidLabels.includes(i.label)) { i.paid = true; i.paidDate = new Date().toISOString().slice(0,10); }
+          const paidByLabel = {}; (fee.installments || []).forEach(i => { if (i.paid) paidByLabel[i.label] = i; });
+          const insts = buildInstallments(total, count, istDate(fee.createdAt) || todayIST());
+          for (const i of insts) { const old = paidByLabel[i.label]; if (old) { i.paid = true; i.paidDate = old.paidDate || todayIST(); if (old.method) i.method = old.method; } }
           const updated = recomputeFee({ ...fee, totalAmount: total, installmentCount: count, installments: insts });
           await db.collection('fees').updateOne({ id: p[1] }, { $set: { totalAmount: total, installmentCount: count, planType: count === 1 ? 'full' : 'installment', installments: updated.installments, paidAmount: updated.paidAmount, pendingAmount: updated.pendingAmount, status: updated.status } });
           return ok({ success: true });
