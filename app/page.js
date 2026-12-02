@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { browserNotify, requestNotifPermission } from '@/lib/notify';
 import { can, PERMISSION_GROUPS, CONFIGURABLE_ROLES } from '@/lib/permissions';
+import { downloadInstallmentReceipt, downloadFullReceipt, paymentForInstallment } from '@/lib/receipt';
 import {
   LayoutDashboard, Users, UserPlus, GraduationCap, IndianRupee, BookOpen,
   LogOut, Plus, Menu, X, Search, Sparkles, Bell, ArrowUpRight,
@@ -435,7 +436,11 @@ function StudentHome({ user, stats, goTo }) {
 // ---------------- MY FEES (student: only own pending amount) ----------------
 function MyFees() {
   const [fees, setFees] = useState(null);
-  useEffect(() => { api('/fees').then(r => setFees(r.fees)).catch(e => { toast.error(e.message); setFees([]); }); }, []);
+  const [payments, setPayments] = useState([]);
+  useEffect(() => {
+    api('/fees').then(r => setFees(r.fees)).catch(e => { toast.error(e.message); setFees([]); });
+    api('/payments').then(r => setPayments(r.payments || [])).catch(() => setPayments([]));
+  }, []);
   if (!fees) return <div className="text-slate-500 flex items-center justify-center h-64"><div className="animate-pulse">Loading...</div></div>;
   const total = fees.reduce((a, f) => a + (f.totalAmount || 0), 0);
   const paid = fees.reduce((a, f) => a + (f.paidAmount || 0), 0);
@@ -451,12 +456,12 @@ function MyFees() {
       {fees.length === 0 && <Card className="rounded-2xl border-0 shadow-sm"><CardContent className="p-8 text-center text-slate-500">No fee plan found yet.</CardContent></Card>}
       {fees.map(f => (
         <Card key={f.id} className="rounded-2xl border-0 shadow-sm">
-          <CardHeader className="flex-row items-center justify-between space-y-0"><div><CardTitle className="text-base">{f.course}</CardTitle><CardDescription>{f.batchName || ''}</CardDescription></div><Badge className={`border-0 ${f.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : f.status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{f.status}</Badge></CardHeader>
+          <CardHeader className="flex-row items-center justify-between space-y-0 gap-2 flex-wrap"><div><CardTitle className="text-base">{f.course}</CardTitle><CardDescription>{f.batchName || ''}</CardDescription></div><div className="flex items-center gap-2"><Badge className={`border-0 ${f.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : f.status === 'partial' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{f.status}</Badge>{(f.installments || []).some(i => i.paid) && <Button size="sm" onClick={() => downloadFullReceipt({ fee: f, payments })} className="bg-orange-500 hover:bg-orange-600 text-white"><Download className="w-4 h-4 mr-1" /> {f.status === 'paid' ? 'Full Receipt' : 'Fee Statement'}</Button>}</div></CardHeader>
           <CardContent className="p-0 overflow-x-auto">
             <Table>
-              <TableHeader className="bg-slate-50"><TableRow><TableHead>Installment</TableHead><TableHead>Due Date</TableHead><TableHead>Amount</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+              <TableHeader className="bg-slate-50"><TableRow><TableHead>Installment</TableHead><TableHead>Due Date</TableHead><TableHead>Amount</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Receipt</TableHead></TableRow></TableHeader>
               <TableBody>{(f.installments || []).map((i, idx) => (
-                <TableRow key={idx}><TableCell className="text-sm">{i.label}</TableCell><TableCell className="text-sm">{i.dueDate}</TableCell><TableCell className="font-semibold">{formatINR(i.amount)}</TableCell><TableCell>{i.paid ? <Badge className="bg-emerald-100 text-emerald-800 border-0">Paid {i.paidDate || ''}</Badge> : <Badge className="bg-red-100 text-red-800 border-0">Pending</Badge>}</TableCell></TableRow>
+                <TableRow key={idx}><TableCell className="text-sm">{i.label}</TableCell><TableCell className="text-sm">{i.dueDate}</TableCell><TableCell className="font-semibold">{formatINR(i.amount)}</TableCell><TableCell>{i.paid ? <Badge className="bg-emerald-100 text-emerald-800 border-0">Paid {i.paidDate || ''}</Badge> : <Badge className="bg-red-100 text-red-800 border-0">Pending</Badge>}</TableCell><TableCell className="text-right">{i.paid ? <Button size="sm" variant="outline" onClick={() => downloadInstallmentReceipt({ fee: f, payment: paymentForInstallment(payments, f, idx), installment: i })}><Download className="w-3.5 h-3.5 mr-1" /> Receipt</Button> : <span className="text-xs text-slate-400">—</span>}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </CardContent>
@@ -1724,7 +1729,7 @@ function AddLeadDialog({ open, setOpen, onCreated, courses, managers = [], isSal
 // ---------------- RECEIPT ----------------
 function ReceiptView({ receipt, onClose }) {
   if (!receipt) return null;
-  const print = () => window.print();
+  const print = () => downloadInstallmentReceipt({ fee: receipt.fee, payment: receipt });
   return (
     <Dialog open={!!receipt} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
@@ -1743,7 +1748,7 @@ function ReceiptView({ receipt, onClose }) {
           <div className="p-4 rounded-xl bg-orange-50 border border-orange-200"><div className="text-xs text-slate-600">Amount Paid</div><div className="text-3xl font-black text-orange-600">{formatINR(receipt.amount)}</div></div>
           <div className="text-center text-xs text-slate-400 pt-4 border-t">This is a system-generated receipt. Thank you!</div>
         </div>
-        <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button><Button onClick={print} className="bg-orange-500 hover:bg-orange-600 text-white"><Printer className="w-4 h-4 mr-1" /> Print / PDF</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button><Button onClick={print} className="bg-orange-500 hover:bg-orange-600 text-white"><Download className="w-4 h-4 mr-1" /> Download Receipt</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -1768,10 +1773,39 @@ function Fees({ currentUser }) {
   const [receipt, setReceipt] = useState(null);
   const [collectDlg, setCollectDlg] = useState(null); // { fee, idx }
   const [collectForm, setCollectForm] = useState({ mode: 'cash', note: '', referenceNo: '', bankName: '' });
+  const [payments, setPayments] = useState([]);
+  const [paidEdit, setPaidEdit] = useState(null); // { fee, idx, payment, form }
+  const canCollect = can(currentUser, 'finance.collect');
 
+  const loadPayments = async () => { try { const r = await api('/payments'); setPayments(r.payments || []); return r.payments || []; } catch { return []; } };
   const load = async () => {
     const [f, s, st, b] = await Promise.all([api('/fees'), api('/fees/stats'), api('/students'), api('/batches')]);
     setFees(f.fees); setStats(s); setStudents(st.students); setBatches(b.batches);
+    loadPayments();
+    return f.fees;
+  };
+
+  const openPaidEdit = (fee, idx) => {
+    const inst = fee.installments[idx];
+    const payment = paymentForInstallment(payments, fee, idx);
+    if (!payment) return toast.error('No payment record found for this installment — edit it from Payment History');
+    setPaidEdit({ fee, idx, payment, form: {
+      amount: String(payment.amount ?? inst.amount), method: payment.method || inst.method || 'cash',
+      paidAt: (payment.paidAt || inst.paidDate || '').slice(0, 10), referenceNo: payment.referenceNo || '',
+      bankName: payment.bankName || '', receiptNo: payment.receiptNo || '', note: payment.note || '',
+    } });
+  };
+  const savePaidEdit = async () => {
+    const { fee, payment, form } = paidEdit;
+    if (!(Number(form.amount) > 0)) return toast.error('Enter a valid amount');
+    if (!form.note.trim()) return toast.error('Note is required — write what changed and why');
+    try {
+      await api(`/payments/${payment.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, note: form.note.trim(), amount: Number(form.amount), paidAt: form.paidAt ? new Date(form.paidAt + 'T12:00:00+05:30').toISOString() : payment.paidAt }) });
+      notify('Payment updated', `${fee.studentName} · ${formatINR(Number(form.amount))}`);
+      setPaidEdit(null);
+      const fresh = await load();
+      const f = fresh?.find(x => x.id === fee.id); if (f) setDetail(f);
+    } catch (e) { toast.error(e.message); }
   };
   useEffect(() => { load(); }, []);
 
@@ -1787,7 +1821,7 @@ function Fees({ currentUser }) {
       const r = await api('/fees/pay-installment', { method: 'POST', body: JSON.stringify({ feeId: fee.id, installmentIndex: idx, method: collectForm.mode, note: collectForm.note.trim(), referenceNo: collectForm.referenceNo, bankName: collectForm.bankName }) });
       notify('Payment recorded', formatINR(fee.installments[idx].amount) + ' · ' + fee.studentName + ' · ' + collectForm.mode.toUpperCase());
       setDetail(r.fee); load();
-      setReceipt({ receiptNo: r.receiptNo, studentName: fee.studentName, course: fee.course, batchName: fee.batchName, paidAt: new Date().toISOString(), amount: fee.installments[idx].amount, installmentLabel: fee.installments[idx].label, method: collectForm.mode, note: collectForm.note.trim() });
+      setReceipt({ receiptNo: r.receiptNo, studentName: fee.studentName, studentPhone: fee.studentPhone, course: fee.course, batchName: fee.batchName, paidAt: new Date().toISOString(), amount: fee.installments[idx].amount, installmentLabel: fee.installments[idx].label, method: collectForm.mode, note: collectForm.note.trim(), referenceNo: collectForm.referenceNo, bankName: collectForm.bankName, createdByName: currentUser?.name, fee: r.fee });
       setCollectDlg(null);
     } catch (e) { toast.error(e.message); }
   };
@@ -1953,12 +1987,17 @@ function Fees({ currentUser }) {
                               {i.paid && methMeta && <Badge className={`${methMeta.chip} border-0 text-[10px] py-0`}>{methMeta.label}</Badge>}
                               {isOverdue && <Badge className="bg-red-500 text-white border-0 text-[10px] py-0">OVERDUE</Badge>}
                             </div>
+                            {i.paid && paymentForInstallment(payments, detail, idx)?.note && <div className="mt-1 text-xs text-slate-600 whitespace-pre-wrap break-words">📝 {paymentForInstallment(payments, detail, idx).note}</div>}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
                           <div className={`font-black text-lg ${i.paid ? 'text-emerald-700' : 'text-slate-900'}`}>{formatINR(i.amount)}</div>
                           {i.paid ? (
-                            <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/30"><CheckCircle2 className="w-4 h-4" /> PAID</div>
+                            <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/30"><CheckCircle2 className="w-4 h-4" /> PAID</div>
+                              <Button size="sm" variant="outline" title="Download receipt" onClick={() => downloadInstallmentReceipt({ fee: detail, payment: paymentForInstallment(payments, detail, idx), installment: i })} className="h-8 px-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50"><Download className="w-4 h-4" /></Button>
+                              {canCollect && <Button size="sm" variant="outline" title="Edit this payment" onClick={() => openPaidEdit(detail, idx)} className="h-8 px-2 border-orange-300 text-orange-600 hover:bg-orange-50"><Edit3 className="w-4 h-4" /></Button>}
+                            </div>
                           ) : (
                             <Button size="sm" onClick={() => payInstallment(detail, idx)} className="bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white shadow-lg shadow-orange-500/30 font-bold group-hover:scale-105 transition">
                               <Wallet className="w-4 h-4 mr-1" /> Collect Now
@@ -1974,6 +2013,7 @@ function Fees({ currentUser }) {
 
             <DialogFooter className="flex-wrap gap-2 px-6 pb-6">
               <Button variant="outline" onClick={() => { setEditForm({ totalAmount: detail.totalAmount, installmentCount: detail.installmentCount || detail.installments?.length || 3, customInstallments: (detail.installments || []).map(i => ({ amount: i.amount, dueDate: i.dueDate, label: i.label, paid: i.paid, method: i.method })), useCustom: true }); setEditOpen(true); }}><Edit3 className="w-4 h-4 mr-1" /> Edit Schedule</Button>
+              {detail.installments?.some(i => i.paid) && <Button variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-50" onClick={() => downloadFullReceipt({ fee: detail, payments })}><Download className="w-4 h-4 mr-1" /> {detail.status === 'paid' ? 'Full Receipt' : 'Fee Statement'}</Button>}
               <Button variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => del(detail.id)}><Trash2 className="w-4 h-4 mr-1" /> Delete Fee</Button>
               <Button onClick={() => setDetail(null)}>Close</Button>
             </DialogFooter>
@@ -2046,6 +2086,48 @@ function Fees({ currentUser }) {
           </div>
 
           <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={addFee} className="bg-orange-500 hover:bg-orange-600 text-white"><CheckCircle2 className="w-4 h-4 mr-1" /> Create Fee{addForm.recordInitialPayment && Number(addForm.initialAmount) > 0 ? ' & Record Payment' : ''}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit an already-paid installment */}
+      <Dialog open={!!paidEdit} onOpenChange={(o) => !o && setPaidEdit(null)}>
+        <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto">
+          {paidEdit && (<>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><Edit3 className="w-5 h-5 text-orange-500" /> Edit Paid Installment</DialogTitle>
+              <DialogDescription>{paidEdit.fee.studentName} · {paidEdit.fee.installments[paidEdit.idx]?.label} · Receipt {paidEdit.payment.receiptNo}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Amount (₹) *"><Input type="number" min="0" value={paidEdit.form.amount} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, amount: e.target.value } }))} /></Field>
+                <Field label="Payment Date"><Input type="date" value={paidEdit.form.paidAt} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, paidAt: e.target.value } }))} /></Field>
+              </div>
+              <div>
+                <Label className="text-xs font-bold uppercase text-slate-500">Payment Mode *</Label>
+                <div className="grid grid-cols-4 gap-2 mt-2">
+                  {[{k:'cash',i:'💵'},{k:'upi',i:'📱'},{k:'bank_transfer',i:'🏦'},{k:'card',i:'💳'}].map(m => (
+                    <button key={m.k} type="button" onClick={() => setPaidEdit(p => ({ ...p, form: { ...p.form, method: m.k } }))} className={`p-2 rounded-lg border-2 text-center transition ${paidEdit.form.method === m.k ? 'bg-orange-500 text-white border-transparent shadow' : 'bg-white border-slate-200 hover:border-orange-300'}`}>
+                      <div className="text-lg">{m.i}</div>
+                      <div className="text-[10px] font-bold uppercase">{METHOD_META[m.k]?.label || m.k}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {paidEdit.form.method !== 'cash' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Reference / Txn ID"><Input value={paidEdit.form.referenceNo} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, referenceNo: e.target.value } }))} /></Field>
+                  <Field label="Bank Name"><Input value={paidEdit.form.bankName} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, bankName: e.target.value } }))} /></Field>
+                </div>
+              )}
+              <Field label="Receipt No"><Input value={paidEdit.form.receiptNo} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, receiptNo: e.target.value } }))} /></Field>
+              <Field label="Note *"><Textarea rows={3} required placeholder="Required — e.g. what was changed and why" value={paidEdit.form.note} onChange={e => setPaidEdit(p => ({ ...p, form: { ...p.form, note: e.target.value } }))} /></Field>
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">Changing the amount also updates this installment and the student's total / pending fee.</div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPaidEdit(null)}>Cancel</Button>
+              <Button onClick={savePaidEdit} disabled={!paidEdit.form.note.trim()} className="bg-orange-500 hover:bg-orange-600 text-white"><CheckCircle2 className="w-4 h-4 mr-1" /> Save Changes</Button>
+            </DialogFooter>
+          </>)}
         </DialogContent>
       </Dialog>
 
@@ -2399,6 +2481,7 @@ function PaymentHistory({ currentUser }) {
                     <td className="px-4 py-4"><div className="text-slate-700 font-medium">{p.createdByName || (isPending ? '—' : 'Admin')}</div></td>
                     <td className="px-4 py-4 text-right" onClick={e => e.stopPropagation()}>
                       <div className="flex justify-end gap-1">
+                        {!isPending && <button onClick={() => downloadInstallmentReceipt({ payment: p })} className="text-emerald-600 hover:bg-emerald-50 rounded p-1.5" title="Download receipt"><Download className="w-4 h-4" /></button>}
                         {!isPending && <button onClick={() => openEdit(p)} className="text-orange-600 hover:bg-orange-100 rounded p-1.5" title="Edit"><Edit3 className="w-4 h-4" /></button>}
                         <button onClick={() => setStudentDrilldown(p.studentId)} className="text-blue-600 hover:bg-blue-50 rounded p-1.5" title="View student details"><Eye className="w-4 h-4" /></button>
                         {!isPending && isSuper && <button onClick={() => del(p)} className="text-red-500 hover:bg-red-50 rounded p-1.5" title="Delete"><Trash2 className="w-4 h-4" /></button>}

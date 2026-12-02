@@ -1234,17 +1234,22 @@ export async function PATCH(request, { params }) {
       const body = await request.json();
       const patch = {};
       if (body.note !== undefined && !String(body.note || '').trim()) return err('Note is required for the payment');
+      if (body.amount !== undefined && !(Number(body.amount) > 0)) return err('Enter a valid amount');
       ['amount','method','note','referenceNo','bankName','receiptNo','paidAt'].forEach(k => { if (body[k] !== undefined) patch[k] = k === 'amount' ? Number(body[k]) : body[k]; });
       patch.updatedAt = new Date().toISOString();
       await db.collection('payments').updateOne({ id: p[1] }, { $set: patch });
       // Also update the linked installment amount/method if amount/method changed
-      if (patch.amount !== undefined || patch.method !== undefined) {
+      if (patch.amount !== undefined || patch.method !== undefined || patch.paidAt !== undefined) {
         const payment = await db.collection('payments').findOne({ id: p[1] });
         if (payment?.feeId) {
           const fee = await db.collection('fees').findOne({ id: payment.feeId });
           if (fee && Number.isInteger(payment.installmentIndex) && fee.installments?.[payment.installmentIndex]) {
             if (patch.amount !== undefined) fee.installments[payment.installmentIndex].amount = patch.amount;
             if (patch.method !== undefined) fee.installments[payment.installmentIndex].method = patch.method;
+            if (patch.paidAt) {
+              const d = new Date(patch.paidAt);
+              if (!isNaN(d)) fee.installments[payment.installmentIndex].paidDate = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+            }
             const recomputed = recomputeFee(fee);
             await db.collection('fees').updateOne({ id: fee.id }, { $set: { installments: recomputed.installments, paidAmount: recomputed.paidAmount, pendingAmount: recomputed.pendingAmount, status: recomputed.status } });
           }
