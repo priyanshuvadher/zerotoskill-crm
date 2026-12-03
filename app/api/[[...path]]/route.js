@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { GridFSBucket, ObjectId } from 'mongodb';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
@@ -53,6 +54,91 @@ const certFileName = (name) => `Zero_To_Skill_Certificate_${String(name || 'Stud
 
 // ---------------- PERMISSIONS ----------------
 const forbidden = () => err('Forbidden — you do not have permission for this', 403);
+
+// ---------------- FILE UPLOADS (stored in MongoDB GridFS, so they survive redeploys) ----------------
+const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB per file
+const BLOCKED_EXT = /\.(exe|bat|cmd|com|msi|scr|ps1|vbs|sh|jar|apk|dll)$/i;
+const bucket = (db) => new GridFSBucket(db, { bucketName: 'uploads' });
+// Keeps only {id,name,size,type} for files the given user uploaded (or any file for staff), so nobody can attach someone else's file.
+async function cleanAttachments(db, ctx, list) {
+  if (!Array.isArray(list) || !list.length) return [];
+  const ids = list.map(a => String(a?.id || '')).filter(id => ObjectId.isValid(id)).slice(0, 20);
+  if (!ids.length) return [];
+  const docs = await db.collection('uploads.files').find({ _id: { $in: ids.map(id => new ObjectId(id)) } }).toArray();
+  return docs
+    .filter(d => ctx.me.role !== 'student' || d.metadata?.uploadedBy === ctx.me.id)
+    .map(d => ({ id: String(d._id), name: d.metadata?.originalName || d.filename, size: d.length, type: d.metadata?.contentType || 'application/octet-stream' }));
+}
+const cleanLinks = (links) => (Array.isArray(links) ? links : [])
+  .map(l => typeof l === 'string' ? { url: l, label: '' } : { url: String(l?.url || ''), label: String(l?.label || '') })
+  .map(l => ({ url: l.url.trim(), label: l.label.trim().slice(0, 120) }))
+  .filter(l => /^https?:\/\//i.test(l.url)).slice(0, 20);
+
+// ---------------- COMMUNITY GROUPS ----------------
+function groupVisible(ctx, g) {
+  if (!g) return false;
+  const me = ctx.me;
+  if (ctx.isSuper || g.createdBy === me.id || g.everyone) return true;
+  if ((g.memberIds || []).includes(me.id)) return true;
+  const gb = g.batchIds || [];
+  if (me.role === 'student') return !!me.batchId && gb.includes(me.batchId);
+  if (ctx.limitBatches) return gb.some(b => ctx.limitBatches.includes(b));
+  return ctx.can('community.groups'); // managers (counselor / academic manager) see every group
+}
+const canManageGroup = (ctx, g) => ctx.isSuper || (g && g.createdBy === ctx.me.id);
+async function postVisible(db, ctx, post) {
+  if (!post) return false;
+  if (post.groupId) return groupVisible(ctx, await db.collection('groups').findOne({ id: post.groupId }));
+  return !post.batchId || ctx.inScope(post.batchId);
+}
+
+async function canAccessFile(db, ctx, fileDoc) {
+  const meta = fileDoc.metadata || {};
+  if (ctx.isSuper || meta.uploadedBy === ctx.me.id) return true;
+  const fid = String(fileDoc._id);
+  const asg = await db.collection('assignments').findOne({ 'attachments.id': fid });
+  if (asg) {
+    if (ctx.me.role === 'student') return !!ctx.me.batchId && asg.batchId === ctx.me.batchId;
+    return ctx.can('assignments.view') && ctx.inScope(asg.batchId);
+  }
+  const sub = await db.collection('submissions').findOne({ 'files.id': fid });
+  if (sub) {
+    if (sub.studentId === ctx.me.id) return true;
+    if (!ctx.can('assignments.manage')) return false;
+    const a = await db.collection('assignments').findOne({ id: sub.assignmentId });
+    return !!a && ctx.inScope(a.batchId);
+  }
+  const post = await db.collection('posts').findOne({ 'attachments.id': fid });
+  if (post) return ctx.can('community.view') && postVisible(db, ctx, post);
+  return ctx.me.role !== 'student';
+}
+
+// Batch-wise finance: how much each batch has paid, its total fee and what is still pending
+async function batchFinance(db) {
+  const [fees, batches, students] = await Promise.all([
+    db.collection('fees').find({}).toArray(),
+    db.collection('batches').find({}).toArray(),
+    db.collection('users').find({ role: 'student' }, { projection: { id: 1, batchId: 1 } }).toArray(),
+  ]);
+  const map = {};
+  const row = (id, name, course, faculty) => (map[id] ||= { batchId: id === '__unassigned__' ? null : id, name, course: course || '', facultyName: faculty || '', students: 0, feeStudents: 0, total: 0, paid: 0, pending: 0, fullyPaid: 0, partial: 0, notPaid: 0, overdue: 0 });
+  for (const b of batches) row(b.id, b.name, b.course, b.facultyName);
+  for (const st of students) { const r = st.batchId && map[st.batchId] ? map[st.batchId] : row('__unassigned__', 'No batch'); r.students += 1; }
+  const today = todayIST();
+  for (const f of fees) {
+    const r = f.batchId && map[f.batchId] ? map[f.batchId] : row('__unassigned__', 'No batch');
+    r.feeStudents += 1;
+    r.total += Number(f.totalAmount) || 0;
+    r.paid += Number(f.paidAmount) || 0;
+    r.pending += Number(f.pendingAmount) || 0;
+    if (f.status === 'paid') r.fullyPaid += 1; else if (f.status === 'partial') r.partial += 1; else r.notPaid += 1;
+    for (const i of f.installments || []) if (!i.paid && i.dueDate && i.dueDate < today) r.overdue += Number(i.amount) || 0;
+  }
+  const rows = Object.values(map).filter(r => r.students > 0 || r.total > 0 || r.batchId);
+  rows.sort((a, b) => b.total - a.total);
+  const totals = rows.reduce((a, r) => ({ students: a.students + r.students, total: a.total + r.total, paid: a.paid + r.paid, pending: a.pending + r.pending, overdue: a.overdue + r.overdue }), { students: 0, total: 0, paid: 0, pending: 0, overdue: 0 });
+  return { rows, totals };
+}
 
 async function getRoleConfig(db) {
   const doc = await db.collection('settings').findOne({ key: 'role_permissions' });
@@ -238,6 +324,14 @@ export async function GET(request, { params }) {
       const studentFilter = { role: 'student' };
       const batchFilter = {};
       if (ctx.limitBatches) { studentFilter.batchId = { $in: ctx.limitBatches }; batchFilter.id = { $in: ctx.limitBatches }; }
+      if (ctx.me.role === 'student') {
+        // Students only see the course they are enrolled in — no student counts / showcase of others
+        let myCourse = ctx.me.course;
+        if (!myCourse && ctx.me.batchId) myCourse = (await db.collection('batches').findOne({ id: ctx.me.batchId }))?.course;
+        const mine = courses.filter(c => c.name === myCourse);
+        for (const c of mine) delete c.fee;
+        return ok({ courses: mine });
+      }
       for (const c of courses) {
         c.studentsCount = await db.collection('users').countDocuments({ ...studentFilter, course: c.name });
         c.batchesCount = await db.collection('batches').countDocuments({ ...batchFilter, course: c.name });
@@ -296,7 +390,7 @@ export async function GET(request, { params }) {
     }
 
     if (route === 'students') {
-      if (!can('students.view') && !can('finance.view')) return forbidden();
+      if (!can('students.view') && !can('finance.view') && !can('finance.collect')) return forbidden();
       const filter = { role: 'student' };
       if (ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
       const students = await db.collection('users').find(filter, { projection: { _id: 0, password: 0 } }).sort({ createdAt: -1 }).toArray();
@@ -341,7 +435,7 @@ export async function GET(request, { params }) {
 
     if (route === 'fees') {
       let filter;
-      if (can('finance.view')) filter = {};
+      if (can('finance.view') || can('finance.collect')) filter = {};
       else if (can('finance.own_fees')) filter = { studentId: ctx.me.id };
       else return forbidden();
       const fees = await db.collection('fees').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
@@ -366,7 +460,8 @@ export async function GET(request, { params }) {
         byCourse[f.course].pending += f.pendingAmount || 0;
         byCourse[f.course].count += 1;
       }
-      return ok({ totalRevenue, pendingRevenue, fullyPaid, partial, pending, byCourse });
+      const byBatch = can('finance.view') ? await batchFinance(db) : null;
+      return ok({ totalRevenue, pendingRevenue, fullyPaid, partial, pending, byCourse, byBatch });
     }
 
     // EXPENSES (Super Admin only)
@@ -379,7 +474,7 @@ export async function GET(request, { params }) {
     // PAYMENT HISTORY (all fee collections)
     if (route === 'payments') {
       let filter;
-      if (can('finance.view')) filter = {};
+      if (can('finance.view') || (can('finance.collect') && can('finance.payments'))) filter = {};
       else if (can('finance.own_fees')) filter = { studentId: ctx.me.id };
       else return forbidden();
       const payments = await db.collection('payments').find(filter, { projection: { _id: 0 } }).sort({ paidAt: -1 }).toArray();
@@ -506,17 +601,115 @@ export async function GET(request, { params }) {
       });
     }
 
+    // SUPER ADMIN DASHBOARD INSIGHTS (visual analytics)
+    if (route === 'dashboard/insights') {
+      if (!ctx.isSuper) return forbidden();
+      const [bf, payments, students, leads, fees, assignments, submissions] = await Promise.all([
+        batchFinance(db),
+        db.collection('payments').find({}).toArray(),
+        db.collection('users').find({ role: 'student' }, { projection: { course: 1, gender: 1, createdAt: 1, enrollmentDate: 1 } }).toArray(),
+        db.collection('leads').find({}, { projection: { source: 1, status: 1, createdAt: 1 } }).toArray(),
+        db.collection('fees').find({}).toArray(),
+        db.collection('assignments').find({}, { projection: { id: 1 } }).toArray(),
+        db.collection('submissions').find({}, { projection: { grade: 1 } }).toArray(),
+      ]);
+      const byMode = {};
+      for (const pmt of payments) { const m = pmt.method || 'cash'; byMode[m] = (byMode[m] || 0) + (Number(pmt.amount) || 0); }
+      // Collections per month for the last 12 months (India time)
+      const now = new Date(Date.now() + 5.5 * 3600 * 1000);
+      const monthly = [];
+      for (let i = 11; i >= 0; i--) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); monthly.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), amount: 0, count: 0, admissions: 0 }); }
+      const toMonth = (iso) => iso ? new Date(new Date(iso).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 7) : '';
+      for (const pmt of payments) { const m = monthly.find(x => x.key === toMonth(pmt.paidAt)); if (m) { m.amount += Number(pmt.amount) || 0; m.count += 1; } }
+      for (const st of students) { const m = monthly.find(x => x.key === toMonth(st.enrollmentDate || st.createdAt)); if (m) m.admissions += 1; }
+      const byCourse = {};
+      for (const st of students) { const c = st.course || 'Other'; byCourse[c] = (byCourse[c] || 0) + 1; }
+      const leadSources = {};
+      for (const l of leads) { const s2 = l.source || 'Unknown'; leadSources[s2] = (leadSources[s2] || 0) + 1; }
+      // Upcoming dues (next 30 days) and overdue amount
+      const today = todayIST();
+      const in30 = new Date(Date.now() + 5.5 * 3600 * 1000 + 30 * 86400000).toISOString().slice(0, 10);
+      let overdue = 0, dueSoon = 0; const dueList = [];
+      for (const f of fees) for (const i of f.installments || []) {
+        if (i.paid || !i.dueDate) continue;
+        if (i.dueDate < today) overdue += Number(i.amount) || 0;
+        else if (i.dueDate <= in30) { dueSoon += Number(i.amount) || 0; dueList.push({ studentName: f.studentName, batchName: f.batchName || '', amount: i.amount, dueDate: i.dueDate, label: i.label }); }
+      }
+      dueList.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      const feeStatus = { paid: fees.filter(f => f.status === 'paid').length, partial: fees.filter(f => f.status === 'partial').length, pending: fees.filter(f => f.status === 'pending').length };
+      const graded = submissions.filter(x => x.grade !== null && x.grade !== undefined).length;
+      return ok({
+        batchFinance: bf, byMode, monthly, byCourse, leadSources, feeStatus,
+        overdue, dueSoon, dueList: dueList.slice(0, 6),
+        academics: { assignments: assignments.length, submissions: submissions.length, graded },
+        totals: { students: students.length, leads: leads.length, payments: payments.length },
+      });
+    }
+
+    // FILES (download / preview) — /api/files/:id
+    if (p[0] === 'files' && p[1]) {
+      if (!ObjectId.isValid(p[1])) return err('File not found', 404);
+      const fileDoc = await db.collection('uploads.files').findOne({ _id: new ObjectId(p[1]) });
+      if (!fileDoc) return err('File not found', 404);
+      if (!(await canAccessFile(db, ctx, fileDoc))) return forbidden();
+      const chunks = [];
+      await new Promise((resolve, reject) => {
+        bucket(db).openDownloadStream(fileDoc._id).on('data', c => chunks.push(c)).on('error', reject).on('end', resolve);
+      });
+      const name = fileDoc.metadata?.originalName || fileDoc.filename || 'file';
+      const inline = new URL(request.url).searchParams.get('inline') === '1';
+      return new NextResponse(Buffer.concat(chunks), { status: 200, headers: {
+        'Content-Type': fileDoc.metadata?.contentType || 'application/octet-stream',
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'Cache-Control': 'private, no-store',
+      } });
+    }
+
+    // COMMUNITY GROUPS
+    if (route === 'community/groups') {
+      if (!can('community.view')) return forbidden();
+      const all = await db.collection('groups').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      const groups = all.filter(g => groupVisible(ctx, g));
+      for (const g of groups) {
+        g.postsCount = await db.collection('posts').countDocuments({ groupId: g.id });
+        g.membersCount = g.everyone ? null : (g.memberIds || []).length + (g.batchIds?.length ? await db.collection('users').countDocuments({ role: 'student', batchId: { $in: g.batchIds } }) : 0);
+        g.canManage = canManageGroup(ctx, g);
+      }
+      return ok({ groups, canCreate: can('community.groups') });
+    }
+    // People that can be added to a group
+    if (route === 'community/members') {
+      if (!can('community.groups')) return forbidden();
+      const stFilter = { role: 'student' };
+      if (ctx.limitBatches) stFilter.batchId = { $in: ctx.limitBatches };
+      const proj = { projection: { _id: 0, id: 1, name: 1, role: 1, batchName: 1, course: 1 } };
+      const [students, staff] = await Promise.all([
+        db.collection('users').find(stFilter, proj).sort({ name: 1 }).toArray(),
+        db.collection('users').find({ role: { $in: ['super_admin', 'academic_manager', 'counselor', 'faculty', 'sales_manager'] } }, proj).sort({ name: 1 }).toArray(),
+      ]);
+      return ok({ members: [...staff, ...students] });
+    }
+
     // COMMUNITY
     if (route === 'community/posts') {
       const url = new URL(request.url);
       const batchId = url.searchParams.get('batchId');
+      const groupId = url.searchParams.get('groupId');
       if (!can('community.view')) return forbidden();
+      if (groupId) {
+        const g = await db.collection('groups').findOne({ id: groupId });
+        if (!groupVisible(ctx, g)) return forbidden();
+        const gposts = await db.collection('posts').find({ groupId }, { projection: { _id: 0 } }).sort({ pinned: -1, createdAt: -1 }).toArray();
+        for (const post of gposts) post.commentsCount = await db.collection('comments').countDocuments({ postId: post.id });
+        return ok({ posts: gposts });
+      }
       let filter = batchId && batchId !== 'all' ? (batchId === 'global' ? { batchId: null } : { batchId }) : {};
       if (ctx.limitBatches) {
         // Scoped users: global posts + their own batches only
         if (batchId && batchId !== 'all' && batchId !== 'global' && !ctx.inScope(batchId)) return ok({ posts: [] });
         if (!batchId || batchId === 'all') filter = { $or: [{ batchId: null }, { batchId: { $exists: false } }, { batchId: { $in: ctx.limitBatches } }] };
       }
+      filter = { $and: [filter, { groupId: { $in: [null] } }] }; // group posts live inside their group only
       const posts = await db.collection('posts').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const post of posts) {
         post.commentsCount = await db.collection('comments').countDocuments({ postId: post.id });
@@ -527,7 +720,7 @@ export async function GET(request, { params }) {
     if (p[0] === 'community' && p[1] === 'posts' && p[2] && p[3] === 'comments') {
       if (!can('community.view')) return forbidden();
       const post = await db.collection('posts').findOne({ id: p[2] });
-      if (post?.batchId && !ctx.inScope(post.batchId)) return forbidden();
+      if (!(await postVisible(db, ctx, post))) return forbidden();
       const comments = await db.collection('comments').find({ postId: p[2] }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray();
       return ok({ comments });
     }
@@ -546,6 +739,7 @@ export async function GET(request, { params }) {
       const courseId = p[2];
       const course = await db.collection('courses').findOne({ id: courseId }, { projection: { _id: 0 } });
       if (course && !can('finance.view')) delete course.fee;
+      if (ctx.me.role === 'student' && course && ctx.me.course && course.name !== ctx.me.course) return forbidden();
       const modules = await db.collection('modules').find({ courseId }, { projection: { _id: 0 } }).sort({ order: 1 }).toArray();
       for (const m of modules) {
         m.lessons = await db.collection('lessons').find({ moduleId: m.id }, { projection: { _id: 0 } }).sort({ order: 1 }).toArray();
@@ -669,6 +863,51 @@ export async function POST(request, { params }) {
     if (!ctx) return err('Unauthorized', 401);
     const { can } = ctx;
 
+    // FILE UPLOAD (multipart/form-data, field "files", up to 10 files, 25 MB each)
+    if (route === 'files') {
+      const form = await request.formData();
+      const files = form.getAll('files').filter(f => f && typeof f === 'object' && 'arrayBuffer' in f);
+      const purpose = String(form.get('purpose') || 'general').slice(0, 40);
+      if (!files.length) return err('No file received');
+      if (files.length > 10) return err('Maximum 10 files at a time');
+      const out = [];
+      for (const f of files) {
+        const name = String(f.name || 'file').slice(0, 180);
+        if (BLOCKED_EXT.test(name)) return err(`"${name}" — this file type is not allowed`);
+        if (f.size > MAX_FILE_BYTES) return err(`"${name}" is bigger than 25 MB`);
+        const buf = Buffer.from(await f.arrayBuffer());
+        const contentType = f.type || 'application/octet-stream';
+        const id = await new Promise((resolve, reject) => {
+          const up = bucket(db).openUploadStream(name, { metadata: { originalName: name, contentType, uploadedBy: ctx.me.id, uploadedByName: ctx.me.name, purpose, uploadedAt: new Date().toISOString() } });
+          up.on('error', reject).on('finish', () => resolve(up.id));
+          up.end(buf);
+        });
+        out.push({ id: String(id), name, size: buf.length, type: contentType });
+      }
+      return ok({ files: out });
+    }
+
+    // COMMUNITY GROUPS: create
+    if (route === 'community/groups') {
+      if (!can('community.groups')) return forbidden();
+      const b = await request.json();
+      const name = String(b.name || '').trim();
+      if (!name) return err('Group name required');
+      let batchIds = Array.isArray(b.batchIds) ? b.batchIds.filter(Boolean) : [];
+      if (ctx.limitBatches) batchIds = batchIds.filter(id => ctx.limitBatches.includes(id));
+      const g = {
+        id: uuidv4(), name: name.slice(0, 80), description: String(b.description || '').slice(0, 500),
+        emoji: String(b.emoji || '💬').slice(0, 4), color: String(b.color || 'orange').slice(0, 20),
+        everyone: !!b.everyone && !ctx.limitBatches, batchIds,
+        memberIds: Array.isArray(b.memberIds) ? [...new Set(b.memberIds.filter(Boolean))] : [],
+        onlyAdminsPost: !!b.onlyAdminsPost,
+        createdBy: ctx.me.id, createdByName: ctx.me.name, createdByRole: ctx.me.role, createdAt: new Date().toISOString(),
+      };
+      await db.collection('groups').insertOne(g);
+      const { _id, ...safe } = g;
+      return ok({ group: safe });
+    }
+
     if (route === 'users') {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
       const body = await request.json();
@@ -780,7 +1019,7 @@ export async function POST(request, { params }) {
       await db.collection('users').insertOne(user);
 
       const feesMap = await getCourseFees(db);
-      const useManual = can('finance.view') && manualTotal !== undefined && manualTotal !== null && manualTotal !== '' && Number(manualTotal) > 0;
+      const useManual = (can('finance.view') || can('finance.collect')) && manualTotal !== undefined && manualTotal !== null && manualTotal !== '' && Number(manualTotal) > 0;
       const totalAmount = useManual ? Number(manualTotal) : (feesMap[course] || 30000);
       const installments = buildInstallments(totalAmount, installmentCount);
       const fee = {
@@ -1003,9 +1242,19 @@ export async function POST(request, { params }) {
     if (route === 'community/posts') {
       if (!can('community.view')) return forbidden();
       const me = ctx.me;
-      const { title, body: content, type = 'discussion', tag = 'General', batchId = null } = await request.json();
-      if (batchId && !ctx.inScope(batchId)) return forbidden();
-      const post = { id: uuidv4(), authorId: me.id, authorName: me.name, authorRole: me.role, batchId, title, body: content, type, tag, likes: [], likesCount: 0, createdAt: new Date().toISOString() };
+      const reqBody = await request.json();
+      const { title, body: content, type = 'discussion', tag = 'General' } = reqBody;
+      let batchId = reqBody.batchId || null;
+      const groupId = reqBody.groupId || null;
+      if (!String(title || '').trim() && !String(content || '').trim()) return err('Write something first');
+      if (groupId) {
+        const g = await db.collection('groups').findOne({ id: groupId });
+        if (!groupVisible(ctx, g)) return forbidden();
+        if (g.onlyAdminsPost && !canManageGroup(ctx, g) && me.role === 'student') return err('Only group admins can post in this group', 403);
+        batchId = null;
+      } else if (batchId && !ctx.inScope(batchId)) return forbidden();
+      const attachments = await cleanAttachments(db, ctx, reqBody.attachments);
+      const post = { id: uuidv4(), authorId: me.id, authorName: me.name, authorRole: me.role, batchId, groupId, title: title || '', body: content || '', type, tag, attachments, likes: [], likesCount: 0, createdAt: new Date().toISOString() };
       await db.collection('posts').insertOne(post);
       await awardXP(db, me.id, type === 'question' ? 'question' : 'post');
       const { _id, ...safe } = post;
@@ -1013,9 +1262,10 @@ export async function POST(request, { params }) {
     }
 
     if (p[0] === 'community' && p[1] === 'posts' && p[2] && p[3] === 'like') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      const me = ctx.me;
       const post = await db.collection('posts').findOne({ id: p[2] });
       if (!post) return err('Not found', 404);
+      if (!(await postVisible(db, ctx, post))) return forbidden();
       const likes = post.likes || [];
       const idx = likes.indexOf(me.id);
       if (idx > -1) likes.splice(idx, 1);
@@ -1025,11 +1275,13 @@ export async function POST(request, { params }) {
     }
 
     if (p[0] === 'community' && p[1] === 'posts' && p[2] && p[3] === 'comments') {
-      const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
+      const me = ctx.me;
       const { body: content } = await request.json();
+      const post = await db.collection('posts').findOne({ id: p[2] });
+      if (!post) return err('Not found', 404);
+      if (!(await postVisible(db, ctx, post))) return forbidden();
       const comment = { id: uuidv4(), postId: p[2], authorId: me.id, authorName: me.name, authorRole: me.role, body: content, createdAt: new Date().toISOString() };
       await db.collection('comments').insertOne(comment);
-      const post = await db.collection('posts').findOne({ id: p[2] });
       if (post?.type === 'question' && me.id !== post.authorId) await awardXP(db, me.id, 'answer');
       else await awardXP(db, me.id, 'comment');
       const { _id, ...safe } = comment;
@@ -1072,7 +1324,17 @@ export async function POST(request, { params }) {
       const me = ctx.me;
       const body = await request.json();
       if (!ctx.inScope(body.batchId)) return err('You can only create assignments for your own batches', 403);
-      const a = { id: uuidv4(), title: body.title, description: body.description, batchId: body.batchId, batchName: body.batchName || '', dueDate: body.dueDate, createdBy: me.id, createdByName: me.name, maxScore: body.maxScore || 100, createdAt: new Date().toISOString() };
+      if (!String(body.title || '').trim() || !body.batchId) return err('Title and batch required');
+      const batch = await db.collection('batches').findOne({ id: body.batchId });
+      const a = {
+        id: uuidv4(), title: String(body.title).trim(), description: body.description || '', instructions: body.instructions || '',
+        batchId: body.batchId, batchName: batch?.name || body.batchName || '',
+        dueDate: body.dueDate || '', dueTime: body.dueTime || '', maxScore: Number(body.maxScore) || 100,
+        submissionType: ['file', 'link', 'both'].includes(body.submissionType) ? body.submissionType : 'both',
+        allowLate: body.allowLate !== false,
+        attachments: await cleanAttachments(db, ctx, body.attachments), links: cleanLinks(body.links),
+        createdBy: me.id, createdByName: me.name, createdAt: new Date().toISOString(),
+      };
       await db.collection('assignments').insertOne(a);
       const { _id, ...safe } = a;
       return ok({ assignment: safe });
@@ -1083,12 +1345,21 @@ export async function POST(request, { params }) {
       const asg = await db.collection('assignments').findOne({ id: p[1] });
       if (!asg) return err('Assignment not found', 404);
       if (me.role === 'student' && asg.batchId !== me.batchId) return forbidden();
-      const { fileUrl, notes } = await request.json();
+      const sb = await request.json();
+      const files = await cleanAttachments(db, ctx, sb.files);
+      const links = cleanLinks([...(Array.isArray(sb.links) ? sb.links : []), ...(sb.fileUrl ? [sb.fileUrl] : [])]);
+      const notes = String(sb.notes || '').slice(0, 5000);
+      if (!files.length && !links.length && !notes.trim()) return err('Attach a file, add a link or write your answer');
+      const deadline = asg.dueDate ? new Date(`${asg.dueDate}T${asg.dueTime || '23:59'}:00+05:30`) : null;
+      const late = !!deadline && !isNaN(deadline) && Date.now() > deadline.getTime();
+      if (late && asg.allowLate === false) return err('The deadline has passed — late submissions are closed for this assignment');
+      const fileUrl = links[0]?.url || '';
       const existing = await db.collection('submissions').findOne({ assignmentId: p[1], studentId: me.id });
+      const now = new Date().toISOString();
       if (existing) {
-        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { fileUrl, notes, submittedAt: new Date().toISOString(), grade: null, feedback: '' } });
+        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, submittedAt: now, grade: null, feedback: '', resubmitted: true }, $inc: { attempts: 1 } });
       } else {
-        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, fileUrl, notes, submittedAt: new Date().toISOString(), grade: null, feedback: '' });
+        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, attempts: 1, submittedAt: now, grade: null, feedback: '' });
         await awardXP(db, me.id, 'assignment_submit');
       }
       return ok({ success: true });
@@ -1102,7 +1373,7 @@ export async function POST(request, { params }) {
         const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
         if (!asg || !ctx.inScope(asg.batchId)) return forbidden();
       }
-      await db.collection('submissions').updateOne({ id: submissionId }, { $set: { grade: Number(grade), feedback, gradedAt: new Date().toISOString() } });
+      await db.collection('submissions').updateOne({ id: submissionId }, { $set: { grade: grade === '' || grade === null || grade === undefined ? null : Number(grade), feedback, gradedAt: new Date().toISOString(), gradedBy: ctx.me.name } });
       return ok({ success: true });
     }
 
@@ -1329,6 +1600,54 @@ export async function PATCH(request, { params }) {
       await db.collection('fees').updateOne({ id: p[1] }, { $set: body });
       return ok({ success: true });
     }
+    // EDIT ASSIGNMENT
+    if (p[0] === 'assignments' && p[1]) {
+      if (!can('assignments.manage')) return forbidden();
+      const asg = await db.collection('assignments').findOne({ id: p[1] });
+      if (!asg || !ctx.inScope(asg.batchId)) return forbidden();
+      const b = await request.json();
+      const up = { updatedAt: new Date().toISOString() };
+      for (const k of ['title', 'description', 'instructions', 'dueDate', 'dueTime']) if (b[k] !== undefined) up[k] = String(b[k] || '');
+      if (b.maxScore !== undefined) up.maxScore = Number(b.maxScore) || 100;
+      if (b.submissionType !== undefined && ['file', 'link', 'both'].includes(b.submissionType)) up.submissionType = b.submissionType;
+      if (b.allowLate !== undefined) up.allowLate = !!b.allowLate;
+      if (b.attachments !== undefined) up.attachments = await cleanAttachments(db, ctx, b.attachments);
+      if (b.links !== undefined) up.links = cleanLinks(b.links);
+      if (b.batchId && b.batchId !== asg.batchId) {
+        if (!ctx.inScope(b.batchId)) return forbidden();
+        const batch = await db.collection('batches').findOne({ id: b.batchId });
+        up.batchId = b.batchId; up.batchName = batch?.name || '';
+      }
+      await db.collection('assignments').updateOne({ id: p[1] }, { $set: up });
+      return ok({ success: true });
+    }
+    // EDIT COMMUNITY GROUP (creator or Super Admin)
+    if (p[0] === 'community' && p[1] === 'groups' && p[2]) {
+      const g = await db.collection('groups').findOne({ id: p[2] });
+      if (!g) return err('Group not found', 404);
+      if (!canManageGroup(ctx, g)) return forbidden();
+      const b = await request.json();
+      const up = { updatedAt: new Date().toISOString() };
+      if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) return err('Group name required'); up.name = n.slice(0, 80); }
+      if (b.description !== undefined) up.description = String(b.description || '').slice(0, 500);
+      if (b.emoji !== undefined) up.emoji = String(b.emoji || '💬').slice(0, 4);
+      if (b.color !== undefined) up.color = String(b.color || 'orange').slice(0, 20);
+      if (b.everyone !== undefined) up.everyone = !!b.everyone && !ctx.limitBatches;
+      if (b.onlyAdminsPost !== undefined) up.onlyAdminsPost = !!b.onlyAdminsPost;
+      if (Array.isArray(b.batchIds)) up.batchIds = ctx.limitBatches ? b.batchIds.filter(id => ctx.limitBatches.includes(id)) : b.batchIds.filter(Boolean);
+      if (Array.isArray(b.memberIds)) up.memberIds = [...new Set(b.memberIds.filter(Boolean))];
+      await db.collection('groups').updateOne({ id: p[2] }, { $set: up });
+      return ok({ success: true });
+    }
+    // PIN / UNPIN a post (group admins)
+    if (p[0] === 'community' && p[1] === 'posts' && p[2] && p[3] === 'pin') {
+      const post = await db.collection('posts').findOne({ id: p[2] });
+      if (!post) return err('Not found', 404);
+      const g = post.groupId ? await db.collection('groups').findOne({ id: post.groupId }) : null;
+      if (!(ctx.isSuper || (g && canManageGroup(ctx, g)))) return forbidden();
+      await db.collection('posts').updateOne({ id: p[2] }, { $set: { pinned: !post.pinned } });
+      return ok({ pinned: !post.pinned });
+    }
     if (p[0] === 'courses' && p[1]) {
       const me = await currentUser(request); if (!me || me.role !== 'super_admin') return err('Forbidden', 403);
       const body = await request.json();
@@ -1352,7 +1671,7 @@ export async function PATCH(request, { params }) {
     }
     // UPDATE PAYMENT HISTORY
     if (p[0] === 'payments' && p[1]) {
-      if (!can('finance.collect') || !can('finance.view')) return forbidden();
+      if (!can('finance.collect') || !(can('finance.view') || can('finance.payments'))) return forbidden();
       const body = await request.json();
       const patch = {};
       if (body.note !== undefined && !String(body.note || '').trim()) return err('Note is required for the payment');
@@ -1430,11 +1749,22 @@ export async function DELETE(request, { params }) {
       if (p[1] === 'modules' && p[2]) { await db.collection('modules').deleteOne({ id: p[2] }); await db.collection('lessons').deleteMany({ moduleId: p[2] }); return ok({ success: true }); }
       if (p[1] === 'lessons' && p[2]) { await db.collection('lessons').deleteOne({ id: p[2] }); return ok({ success: true }); }
     }
+    if (p[0] === 'community' && p[1] === 'groups' && p[2]) {
+      const g = await db.collection('groups').findOne({ id: p[2] });
+      if (!g) return ok({ success: true });
+      if (!canManageGroup(ctx, g)) return forbidden();
+      const gPosts = await db.collection('posts').find({ groupId: g.id }, { projection: { id: 1 } }).toArray();
+      await db.collection('comments').deleteMany({ postId: { $in: gPosts.map(x => x.id) } });
+      await db.collection('posts').deleteMany({ groupId: g.id });
+      await db.collection('groups').deleteOne({ id: g.id });
+      return ok({ success: true });
+    }
     if (p[0] === 'community' && p[1] === 'posts' && p[2]) {
       const me = await currentUser(request); if (!me) return err('Unauthorized', 401);
       const post = await db.collection('posts').findOne({ id: p[2] });
       if (!post) return err('Not found', 404);
-      if (post.authorId !== me.id && me.role !== 'super_admin') return err('Forbidden', 403);
+      const grp = post.groupId ? await db.collection('groups').findOne({ id: post.groupId }) : null;
+      if (post.authorId !== me.id && me.role !== 'super_admin' && !(grp && canManageGroup(ctx, grp))) return err('Forbidden', 403);
       await db.collection('posts').deleteOne({ id: p[2] });
       await db.collection('comments').deleteMany({ postId: p[2] });
       return ok({ success: true });

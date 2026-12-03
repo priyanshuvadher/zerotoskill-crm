@@ -30,6 +30,8 @@ import {
   ChevronLeft, PanelLeftClose, PanelLeftOpen, Layers, Video, FileText,
   PlayCircle, ClipboardList, Upload, Zap, Percent, FolderPlus, Library,
   TrendingDown, PiggyBank, Tag, Building2, MapPin, Lock, RotateCcw, ArrowRight,
+  Paperclip, Link2, Pin, Image as ImageIcon, FileArchive, FileSpreadsheet, FileVideo, CloudUpload,
+  ExternalLink, CalendarClock, Globe, Hash, Pencil, Activity, Target, UsersRound,
 } from 'lucide-react';
 
 const API = '/api';
@@ -66,6 +68,177 @@ const api = async (path, opts = {}) => {
 const formatINR = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
 const initials = (name) => (name || '').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
 
+// ---------------- FILES: upload, preview & download (stored securely on the server) ----------------
+const fmtSize = (b) => !b ? '' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+const isImageFile = (f) => /^image\//.test(f?.type || '') || /\.(png|jpe?g|gif|webp|svg|bmp|heic)$/i.test(f?.name || '');
+const isPdfFile = (f) => (f?.type || '') === 'application/pdf' || /\.pdf$/i.test(f?.name || '');
+const isVideoFile = (f) => /^video\//.test(f?.type || '') || /\.(mp4|mov|webm|mkv)$/i.test(f?.name || '');
+function fileIcon(f) {
+  if (isImageFile(f)) return ImageIcon;
+  if (isVideoFile(f)) return FileVideo;
+  if (/\.(xlsx?|csv|ods)$/i.test(f?.name || '')) return FileSpreadsheet;
+  if (/\.(zip|rar|7z|tar|gz)$/i.test(f?.name || '')) return FileArchive;
+  return FileText;
+}
+const blobCache = new Map();
+async function fileBlobUrl(f) {
+  if (blobCache.has(f.id)) return blobCache.get(f.id);
+  const token = localStorage.getItem('token');
+  const res = await fetch(`${API}/files/${f.id}?inline=1`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Could not open file'); }
+  const url = URL.createObjectURL(await res.blob());
+  blobCache.set(f.id, url);
+  return url;
+}
+async function downloadAttachment(f) {
+  try { const url = await fileBlobUrl(f); const a = document.createElement('a'); a.href = url; a.download = f.name || 'file'; document.body.appendChild(a); a.click(); a.remove(); }
+  catch (e) { toast.error(e.message); }
+}
+function uploadFiles(files, purpose, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    for (const f of files) fd.append('files', f);
+    fd.append('purpose', purpose || 'general');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API}/files`);
+    const token = localStorage.getItem('token');
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = () => { let d = {}; try { d = JSON.parse(xhr.responseText); } catch {} if (xhr.status >= 200 && xhr.status < 300) resolve(d.files || []); else reject(new Error(d.error || (xhr.status === 413 ? 'File too large for the server' : 'Upload failed'))); };
+    xhr.onerror = () => reject(new Error('Upload failed — check your internet connection'));
+    xhr.send(fd);
+  });
+}
+
+// Drag & drop / click-to-pick uploader. value = [{id,name,size,type}]
+function FilePicker({ value = [], onChange, purpose = 'general', max = 10, hint = 'Images, PDF, Word, Excel, PPT, ZIP, video — up to 25 MB each' }) {
+  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState(0);
+  const [drag, setDrag] = useState(false);
+  const pick = async (list) => {
+    const arr = Array.from(list || []);
+    if (!arr.length) return;
+    if (value.length + arr.length > max) return toast.error(`Maximum ${max} files`);
+    const big = arr.find(f => f.size > 25 * 1024 * 1024);
+    if (big) return toast.error(`"${big.name}" is bigger than 25 MB`);
+    setBusy(true); setPct(0);
+    try { const up = await uploadFiles(arr, purpose, setPct); onChange([...value, ...up]); }
+    catch (e) { toast.error(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-2">
+      <label onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}
+        className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-5 text-center cursor-pointer transition ${drag ? 'border-[#EE5A28] bg-[#FFF0E9]' : 'border-[#E4E2DC] bg-[#F7F6F3] hover:border-[#EE5A28]/60'}`}>
+        <input type="file" multiple className="hidden" disabled={busy} onChange={e => { pick(e.target.files); e.target.value = ''; }} />
+        {busy ? <>
+          <div className="text-sm font-extrabold">Uploading… {pct}%</div>
+          <div className="w-full max-w-xs h-2 rounded-full bg-white overflow-hidden"><div className="h-full bg-[#EE5A28] transition-all" style={{ width: `${pct}%` }} /></div>
+        </> : <>
+          <span className="w-10 h-10 rounded-2xl bg-white flex items-center justify-center text-[#EE5A28]"><CloudUpload className="w-5 h-5" /></span>
+          <span className="text-sm font-extrabold">Drop files here or <span className="text-[#EE5A28] underline">browse</span></span>
+          <span className="text-[11px] text-[#6E6F76]">{hint}</span>
+        </>}
+      </label>
+      {value.length > 0 && <AttachmentList files={value} onRemove={(id) => onChange(value.filter(f => f.id !== id))} />}
+    </div>
+  );
+}
+
+function AttachmentThumb({ f, onOpen }) {
+  const [url, setUrl] = useState(blobCache.get(f.id) || null);
+  useEffect(() => { let on = true; if (!url && isImageFile(f)) fileBlobUrl(f).then(u => on && setUrl(u)).catch(() => {}); return () => { on = false; }; }, [f.id]);
+  return (
+    <button type="button" onClick={onOpen} className="block w-full aspect-[4/3] rounded-xl overflow-hidden bg-[#F2F1EE]">
+      {url ? <img src={url} alt={f.name} className="w-full h-full object-cover hover:scale-105 transition" /> : <span className="w-full h-full flex items-center justify-center"><ImageIcon className="w-6 h-6 text-[#A9AAB1]" /></span>}
+    </button>
+  );
+}
+
+// Shows files as chips (images as thumbnails). Click = preview (image / PDF / video) or download.
+function AttachmentList({ files = [], onRemove, compact }) {
+  const [preview, setPreview] = useState(null); // { f, url }
+  if (!files?.length) return null;
+  const open = async (f) => {
+    if (isImageFile(f) || isPdfFile(f) || isVideoFile(f)) {
+      try { setPreview({ f, url: await fileBlobUrl(f) }); } catch (e) { toast.error(e.message); }
+    } else downloadAttachment(f);
+  };
+  const images = files.filter(isImageFile);
+  const others = files.filter(f => !isImageFile(f));
+  return (
+    <div className="space-y-2">
+      {images.length > 0 && (
+        <div className={`grid gap-2 ${compact ? 'grid-cols-4 sm:grid-cols-6' : 'grid-cols-3 sm:grid-cols-4'}`}>
+          {images.map(f => (
+            <div key={f.id} className="relative group">
+              <AttachmentThumb f={f} onOpen={() => open(f)} />
+              {onRemove && <button type="button" onClick={() => onRemove(f.id)} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-[#17181C]/80 text-white flex items-center justify-center"><X className="w-3.5 h-3.5" /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {others.map(f => { const I = fileIcon(f); return (
+            <div key={f.id} className="flex items-center gap-2.5 rounded-xl bg-[#F7F6F3] px-3 py-2">
+              <span className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[#EE5A28] flex-shrink-0"><I className="w-4 h-4" /></span>
+              <button type="button" onClick={() => open(f)} className="flex-1 min-w-0 text-left"><span className="block text-sm font-bold truncate">{f.name}</span><span className="block text-[11px] text-[#6E6F76]">{fmtSize(f.size)}{isPdfFile(f) || isVideoFile(f) ? ' · tap to preview' : ''}</span></button>
+              <button type="button" title="Download" onClick={() => downloadAttachment(f)} className="w-8 h-8 rounded-lg hover:bg-white flex items-center justify-center"><Download className="w-4 h-4" /></button>
+              {onRemove && <button type="button" title="Remove" onClick={() => onRemove(f.id)} className="w-8 h-8 rounded-lg hover:bg-white text-red-500 flex items-center justify-center"><X className="w-4 h-4" /></button>}
+            </div>
+          ); })}
+        </div>
+      )}
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-w-4xl max-h-[94vh] overflow-hidden p-3">
+          {preview && <>
+            <DialogHeader className="px-2 pt-1"><DialogTitle className="text-base truncate pr-8">{preview.f.name}</DialogTitle></DialogHeader>
+            <div className="rounded-xl bg-[#17181C] flex items-center justify-center overflow-hidden" style={{ height: '72vh' }}>
+              {isImageFile(preview.f) && <img src={preview.url} alt={preview.f.name} className="max-w-full max-h-full object-contain" />}
+              {isPdfFile(preview.f) && <iframe src={preview.url} title={preview.f.name} className="w-full h-full bg-white" />}
+              {isVideoFile(preview.f) && <video src={preview.url} controls className="max-w-full max-h-full" />}
+            </div>
+            <DialogFooter className="px-2"><Button variant="outline" onClick={() => downloadAttachment(preview.f)}><Download className="w-4 h-4 mr-1" /> Download</Button><Button onClick={() => setPreview(null)}>Close</Button></DialogFooter>
+          </>}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function LinkList({ links = [] }) {
+  if (!links?.length) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {links.map((l, i) => (
+        <a key={i} href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2.5 rounded-xl bg-[#F7F6F3] hover:bg-[#FFF0E9] px-3 py-2 transition">
+          <span className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-[#2A4BB8] flex-shrink-0"><Link2 className="w-4 h-4" /></span>
+          <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{l.label || l.url.replace(/^https?:\/\//, '')}</span>{l.label && <span className="block text-[11px] text-[#6E6F76] truncate">{l.url}</span>}</span>
+          <ExternalLink className="w-4 h-4 text-[#84858C]" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
+function LinkEditor({ value = [], onChange, placeholder = 'https://drive.google.com/…' }) {
+  const [url, setUrl] = useState(''); const [label, setLabel] = useState('');
+  const add = () => { const u = url.trim(); if (!/^https?:\/\//i.test(u)) return toast.error('Link must start with http:// or https://'); onChange([...value, { url: u, label: label.trim() }]); setUrl(''); setLabel(''); };
+  return (
+    <div className="space-y-2">
+      <div className="flex gap-2 flex-wrap">
+        <Input value={url} onChange={e => setUrl(e.target.value)} placeholder={placeholder} className="flex-[2] min-w-[180px]" onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), add())} />
+        <Input value={label} onChange={e => setLabel(e.target.value)} placeholder="Label (optional)" className="flex-1 min-w-[120px]" onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), add())} />
+        <Button type="button" variant="outline" onClick={add}><Plus className="w-4 h-4" /> Add</Button>
+      </div>
+      {value.length > 0 && <div className="flex flex-col gap-1.5">{value.map((l, i) => (
+        <div key={i} className="flex items-center gap-2 rounded-xl bg-[#F7F6F3] px-3 py-1.5 text-sm"><Link2 className="w-4 h-4 text-[#2A4BB8] flex-shrink-0" /><span className="flex-1 min-w-0 truncate font-semibold">{l.label || l.url}</span><button type="button" onClick={() => onChange(value.filter((_, k) => k !== i))} className="text-red-500"><X className="w-4 h-4" /></button></div>
+      ))}</div>}
+    </div>
+  );
+}
+
 // Which sidebar page a user may open (decided by Super Admin in Roles & Permissions)
 function canOpen(user, key) {
   if (!user) return false;
@@ -75,8 +248,8 @@ function canOpen(user, key) {
     case 'dashboard': return can(user, 'dashboard.view');
     case 'admissions': return can(user, 'admissions.view');
     case 'students': return can(user, 'students.view');
-    case 'fees': return can(user, 'finance.view') || can(user, 'finance.own_fees');
-    case 'payments': return can(user, 'finance.view') && can(user, 'finance.payments');
+    case 'fees': return can(user, 'finance.view') || can(user, 'finance.collect') || can(user, 'finance.own_fees');
+    case 'payments': return (can(user, 'finance.view') || can(user, 'finance.collect')) && can(user, 'finance.payments');
     case 'faculty': return can(user, 'faculty.view');
     case 'batches': return can(user, 'batches.view');
     case 'courses': return can(user, 'courses.view');
@@ -551,13 +724,183 @@ function MyFees() {
   );
 }
 
+// ---------------- SUPER ADMIN INSIGHTS (visual dashboard) ----------------
+const shortINRv = (n) => { n = Number(n) || 0; return n >= 10000000 ? `₹${(n / 10000000).toFixed(1)}Cr` : n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : `₹${Math.round(n)}`; };
+const INSIGHT_PALETTE = ['#EE5A28', '#17181C', '#1F8A5B', '#6D4AD6', '#E0A100', '#3561E0', '#D64545', '#0E9AA7'];
+
+function TrendChart({ data }) {
+  const [hover, setHover] = useState(null);
+  const W = 640, H = 220, P = { l: 8, r: 8, t: 24, b: 28 };
+  const max = Math.max(1, ...data.map(d => d.amount));
+  const maxAdm = Math.max(1, ...data.map(d => d.admissions));
+  const x = (i) => P.l + (i * (W - P.l - P.r)) / Math.max(1, data.length - 1);
+  const y = (v) => P.t + (1 - v / max) * (H - P.t - P.b);
+  const pts = data.map((d, i) => [x(i), y(d.amount)]);
+  const path = pts.map((p, i) => {
+    if (i === 0) return `M${p[0]},${p[1]}`;
+    const [px, py] = pts[i - 1]; const cx = (px + p[0]) / 2;
+    return `C${cx},${py} ${cx},${p[1]} ${p[0]},${p[1]}`;
+  }).join(' ');
+  const area = `${path} L${x(data.length - 1)},${H - P.b} L${x(0)},${H - P.b} Z`;
+  const bw = (W - P.l - P.r) / data.length * 0.42;
+  const h = hover !== null ? data[hover] : null;
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" onMouseLeave={() => setHover(null)}>
+        <defs>
+          <linearGradient id="ztsArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#EE5A28" stopOpacity="0.35" /><stop offset="100%" stopColor="#EE5A28" stopOpacity="0" /></linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75, 1].map(g => <line key={g} x1={P.l} x2={W - P.r} y1={P.t + (1 - g) * (H - P.t - P.b)} y2={P.t + (1 - g) * (H - P.t - P.b)} stroke="#F2F1EE" strokeWidth="1" />)}
+        {data.map((d, i) => d.admissions > 0 && <rect key={'a' + i} x={x(i) - bw / 2} y={H - P.b - (d.admissions / maxAdm) * 48} width={bw} height={(d.admissions / maxAdm) * 48} rx="4" fill="#17181C" opacity={hover === i ? 0.22 : 0.08} />)}
+        <path d={area} fill="url(#ztsArea)" />
+        <path d={path} fill="none" stroke="#EE5A28" strokeWidth="3" strokeLinecap="round" />
+        {pts.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={hover === i ? 6 : i === pts.length - 1 ? 5 : 0} fill="#fff" stroke="#EE5A28" strokeWidth="3" />)}
+        {data.map((d, i) => <text key={'t' + i} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fontWeight="700" fill={i === data.length - 1 ? '#EE5A28' : '#84858C'}>{d.label}</text>)}
+        {data.map((d, i) => <rect key={'h' + i} x={x(i) - (W / data.length) / 2} y={0} width={W / data.length} height={H} fill="transparent" onMouseEnter={() => setHover(i)} onClick={() => setHover(i)} />)}
+        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={P.t - 6} y2={H - P.b} stroke="#17181C" strokeDasharray="3 4" opacity="0.4" />}
+      </svg>
+      {h && <div className="absolute top-0 pointer-events-none rounded-2xl bg-[#17181C] text-white px-3 py-2 text-xs shadow-xl" style={{ left: `clamp(0px, calc(${(x(hover) / W) * 100}% - 70px), calc(100% - 150px))` }}><div className="font-extrabold">{h.label} · {formatINR(h.amount)}</div><div className="text-[#A9AAB1]">{h.count} payments · {h.admissions} admissions</div></div>}
+    </div>
+  );
+}
+
+function RingStat({ pct, color = '#1F8A5B', track = '#F2F1EE', size = 150, stroke = 16, children }) {
+  const r = (size - stroke) / 2, C = 2 * Math.PI * r;
+  return (
+    <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full -rotate-90"><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} /><circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={`${(Math.min(100, pct) / 100) * C} ${C}`} style={{ transition: 'stroke-dasharray 1s ease-out' }} /></svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    </div>
+  );
+}
+
+function AdminInsights({ data, showFinance, goTo }) {
+  if (!data) return null;
+  const bf = data.batchFinance || { rows: [], totals: {} };
+  const T = bf.totals || {};
+  const collectedPct = T.total > 0 ? Math.round((T.paid / T.total) * 100) : 0;
+  const modes = Object.entries(data.byMode || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const modeTotal = modes.reduce((a, [, v]) => a + v, 0) || 1;
+  const modeLabel = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank', card: 'Card', cheque: 'Cheque' };
+  const courses = Object.entries(data.byCourse || {}).sort((a, b) => b[1] - a[1]);
+  const courseMax = Math.max(1, ...courses.map(([, v]) => v));
+  const sources = Object.entries(data.leadSources || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const srcMax = Math.max(1, ...sources.map(([, v]) => v));
+  const ac = data.academics || {};
+  const gradedPct = ac.submissions ? Math.round((ac.graded / ac.submissions) * 100) : 0;
+  const thisMonth = data.monthly?.[data.monthly.length - 1]?.amount || 0;
+  const lastMonth = data.monthly?.[data.monthly.length - 2]?.amount || 0;
+  const growth = lastMonth > 0 ? Math.round(((thisMonth - lastMonth) / lastMonth) * 100) : null;
+  const topBatches = (bf.rows || []).filter(r => r.total > 0).slice(0, 6);
+  const bMax = Math.max(1, ...topBatches.map(r => r.total));
+  const card = 'rounded-[28px] bg-white p-5 md:p-6';
+  const head = (eyebrow, title, action) => (<div className="flex items-start justify-between gap-3 mb-4"><div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#84858C]">{eyebrow}</div><div className="text-[17px] font-extrabold tracking-tight mt-0.5">{title}</div></div>{action}</div>);
+
+  return (
+    <div className="space-y-5">
+      {showFinance && (
+        <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+          <div className={`${card} lg:col-span-3`}>
+            {head('COLLECTIONS · LAST 12 MONTHS', 'Money coming in', <div className="text-right"><div className="text-2xl font-extrabold tracking-tight">{formatINR(thisMonth)}</div><div className={`text-xs font-extrabold ${growth === null ? 'text-[#84858C]' : growth >= 0 ? 'text-[#1F7A50]' : 'text-[#B42318]'}`}>{growth === null ? 'this month' : `${growth >= 0 ? '▲' : '▼'} ${Math.abs(growth)}% vs last month`}</div></div>)}
+            <TrendChart data={data.monthly || []} />
+            <div className="mt-2 flex items-center gap-4 text-[11px] font-bold text-[#6E6F76]"><span className="flex items-center gap-1.5"><span className="w-3 h-1 rounded-full bg-[#EE5A28]" />Fees collected</span><span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#17181C]/20" />New admissions</span><span className="ml-auto">Tap a month for details</span></div>
+          </div>
+          <div className={`${card} lg:col-span-2 bg-[#17181C] text-white relative overflow-hidden`}>
+            <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-20 blur-[50px] -right-16 -top-16" />
+            <div className="relative text-[11px] font-extrabold tracking-[0.18em] text-[#A9AAB1]">FEE HEALTH</div>
+            <div className="relative mt-4 flex items-center gap-5 flex-wrap">
+              <RingStat pct={collectedPct} color="#7EE2A8" track="rgba(255,255,255,0.1)"><div className="text-3xl font-extrabold tracking-tight">{collectedPct}%</div><div className="text-[11px] font-bold text-[#A9AAB1]">collected</div></RingStat>
+              <div className="flex-1 min-w-[140px] space-y-2.5">
+                <div><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#A9AAB1]">RECEIVED</div><div className="text-xl font-extrabold text-[#7EE2A8]">{formatINR(T.paid)}</div></div>
+                <div><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#A9AAB1]">PENDING</div><div className="text-xl font-extrabold text-[#FF9A8A]">{formatINR(T.pending)}</div></div>
+                <div><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#A9AAB1]">TOTAL FEES</div><div className="text-base font-extrabold">{formatINR(T.total)}</div></div>
+              </div>
+            </div>
+            <div className="relative mt-5 grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl bg-[#D64545]/25 px-3.5 py-3"><div className="text-[10px] font-extrabold tracking-[0.12em] text-[#FFB4A8]">OVERDUE</div><div className="text-lg font-extrabold">{formatINR(data.overdue)}</div></div>
+              <div className="rounded-2xl bg-white/[0.08] px-3.5 py-3"><div className="text-[10px] font-extrabold tracking-[0.12em] text-[#A9AAB1]">DUE IN 30 DAYS</div><div className="text-lg font-extrabold">{formatINR(data.dueSoon)}</div></div>
+            </div>
+            <div className="relative mt-3 flex gap-1.5 text-[11px] font-extrabold">
+              <span className="rounded-full bg-[#1F8A5B] px-2.5 py-1">{data.feeStatus?.paid || 0} fully paid</span>
+              <span className="rounded-full bg-[#E0A100] text-[#17181C] px-2.5 py-1">{data.feeStatus?.partial || 0} partial</span>
+              <span className="rounded-full bg-white/15 px-2.5 py-1">{data.feeStatus?.pending || 0} not paid</span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {showFinance && (
+        <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+          <div className={`${card} lg:col-span-3`}>
+            {head('BATCH-WISE FINANCE', 'Paid vs pending by batch', <button onClick={() => goTo('fees')} className="text-xs font-extrabold text-[#EE5A28]">Full report →</button>)}
+            {topBatches.length === 0 ? <div className="text-sm text-[#6E6F76] py-8 text-center">No fee plans yet</div> : (
+              <div className="space-y-3.5">
+                {topBatches.map(r => { const pct = r.total ? Math.round((r.paid / r.total) * 100) : 0; return (
+                  <div key={r.batchId || 'none'}>
+                    <div className="flex items-center justify-between gap-2 text-sm"><span className="font-extrabold truncate">{r.name}</span><span className="text-xs font-extrabold text-[#5C5D64] flex-shrink-0">{shortINRv(r.paid)} / {shortINRv(r.total)} · <span className={pct >= 75 ? 'text-[#1F7A50]' : pct >= 40 ? 'text-[#7A5A00]' : 'text-[#B42318]'}>{pct}%</span></span></div>
+                    <div className="mt-1.5 h-3 rounded-full bg-[#F2F1EE] overflow-hidden" style={{ width: `${Math.max(25, (r.total / bMax) * 100)}%` }}><div className="h-full flex"><div className="h-full bg-[#1F8A5B]" style={{ width: `${pct}%` }} /><div className="h-full bg-[#F4B4A6]" style={{ width: `${100 - pct}%` }} /></div></div>
+                    <div className="mt-1 text-[11px] font-semibold text-[#6E6F76]">{r.students} students · {shortINRv(r.pending)} pending{r.overdue ? ` · ${shortINRv(r.overdue)} overdue` : ''}</div>
+                  </div>
+                ); })}
+              </div>
+            )}
+          </div>
+          <div className={`${card} lg:col-span-2`}>
+            {head('PAYMENT MODES', 'How students pay')}
+            {modes.length === 0 ? <div className="text-sm text-[#6E6F76] py-8 text-center">No payments yet</div> : <>
+              <div className="h-5 rounded-full overflow-hidden flex">{modes.map(([m, v], i) => <div key={m} style={{ width: `${(v / modeTotal) * 100}%`, background: INSIGHT_PALETTE[i % INSIGHT_PALETTE.length] }} title={`${modeLabel[m] || m}: ${formatINR(v)}`} />)}</div>
+              <div className="mt-4 space-y-2.5">{modes.map(([m, v], i) => (
+                <div key={m} className="flex items-center gap-3"><span className="w-3 h-3 rounded-full flex-shrink-0" style={{ background: INSIGHT_PALETTE[i % INSIGHT_PALETTE.length] }} /><span className="flex-1 text-sm font-bold">{modeLabel[m] || m}</span><span className="text-sm font-extrabold">{formatINR(v)}</span><span className="w-11 text-right text-xs font-extrabold text-[#6E6F76]">{Math.round((v / modeTotal) * 100)}%</span></div>
+              ))}</div>
+            </>}
+            {(data.dueList || []).length > 0 && <div className="mt-5 pt-4 border-t border-[#F2F1EE]">
+              <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">UPCOMING DUES</div>
+              <div className="space-y-2">{data.dueList.slice(0, 4).map((d, i) => (
+                <div key={i} className="flex items-center gap-2.5 text-sm"><span className="text-[11px] font-extrabold rounded-lg bg-[#FFF0E9] text-[#B4401A] px-2 py-1 w-[58px] text-center flex-shrink-0">{new Date(d.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span><span className="flex-1 min-w-0 truncate font-bold">{d.studentName}<span className="text-[#84858C] font-semibold"> · {d.batchName}</span></span><span className="font-extrabold">{shortINRv(d.amount)}</span></div>
+              ))}</div>
+            </div>}
+          </div>
+        </section>
+      )}
+
+      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className={card}>
+          {head('STUDENTS', 'Enrolment by course', <span className="text-2xl font-extrabold tracking-tight">{data.totals?.students || 0}</span>)}
+          <div className="space-y-3">{courses.map(([c, n], i) => (
+            <div key={c}><div className="flex justify-between text-sm"><span className="font-bold truncate pr-2">{c}</span><span className="font-extrabold">{n}</span></div><div className="mt-1 h-2.5 rounded-full bg-[#F2F1EE] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${(n / courseMax) * 100}%`, background: INSIGHT_PALETTE[i % INSIGHT_PALETTE.length] }} /></div></div>
+          ))}{!courses.length && <div className="text-sm text-[#6E6F76] text-center py-6">No students yet</div>}</div>
+        </div>
+        <div className={card}>
+          {head('ADMISSIONS', 'Where leads come from', <span className="text-2xl font-extrabold tracking-tight">{data.totals?.leads || 0}</span>)}
+          <div className="flex flex-wrap gap-2">{sources.map(([src, n], i) => { const w = 0.55 + (n / srcMax) * 0.45; return (
+            <span key={src} className="rounded-2xl px-3 py-2 font-extrabold flex items-center gap-2" style={{ background: i === 0 ? '#17181C' : '#F2F1EE', color: i === 0 ? '#fff' : '#17181C', fontSize: `${Math.round(11 + w * 6)}px` }}>{src}<span className={`text-[11px] rounded-full px-1.5 ${i === 0 ? 'bg-[#EE5A28]' : 'bg-white'}`}>{n}</span></span>
+          ); })}{!sources.length && <div className="text-sm text-[#6E6F76] text-center py-6 w-full">No leads yet</div>}</div>
+        </div>
+        <div className={card}>
+          {head('ACADEMICS', 'Assignments & grading', <button onClick={() => goTo('assignments')} className="text-xs font-extrabold text-[#EE5A28]">Open →</button>)}
+          <div className="flex items-center gap-5">
+            <RingStat pct={gradedPct} color="#6D4AD6" size={120} stroke={13}><div className="text-2xl font-extrabold">{gradedPct}%</div><div className="text-[10px] font-bold text-[#6E6F76]">graded</div></RingStat>
+            <div className="space-y-2 text-sm">
+              <div><span className="text-2xl font-extrabold">{ac.assignments || 0}</span> <span className="font-bold text-[#6E6F76]">assignments</span></div>
+              <div><span className="text-2xl font-extrabold">{ac.submissions || 0}</span> <span className="font-bold text-[#6E6F76]">submissions</span></div>
+              <div><span className="text-2xl font-extrabold">{(ac.submissions || 0) - (ac.graded || 0)}</span> <span className="font-bold text-[#6E6F76]">to grade</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function Dashboard({ user, goTo }) {
   const [stats, setStats] = useState(null);
   const [payments, setPayments] = useState([]);
   const [batches, setBatches] = useState([]);
   const [asgs, setAsgs] = useState([]);
   const [showFees, setShowFees] = useState(false);
+  const [insights, setInsights] = useState(null);
   useEffect(() => { api('/dashboard/stats').then(setStats).catch(() => {}); }, []);
+  useEffect(() => { if (user?.role === 'super_admin') api('/dashboard/insights').then(setInsights).catch(() => {}); }, [user?.id]);
   useEffect(() => {
     if (!user || user.role === 'student') return;
     if (can(user, 'batches.view') || can(user, 'finance.view')) api('/batches').then(r => setBatches(r.batches || [])).catch(() => {});
@@ -639,8 +982,10 @@ function Dashboard({ user, goTo }) {
         ))}
       </section>
 
+      {insights && <AdminInsights data={insights} showFinance={showFinance} goTo={goTo} />}
+
       <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        {showFinance && (
+        {showFinance && !insights && (
           <div className="lg:col-span-3 rounded-[28px] bg-white p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><div className="text-[17px] font-extrabold tracking-tight">Fee collection</div><div className="text-sm text-[#6E6F76]">Collected per month, last 6 months</div></div>
@@ -658,7 +1003,7 @@ function Dashboard({ user, goTo }) {
           </div>
         )}
         {showLeads && (
-          <div className={`${showFinance ? 'lg:col-span-2' : 'lg:col-span-5'} rounded-[28px] bg-white p-6 flex flex-col`}>
+          <div className={`${showFinance && !insights ? 'lg:col-span-2' : 'lg:col-span-5'} rounded-[28px] bg-white p-6 flex flex-col`}>
             <div className="flex items-center justify-between"><div className="text-[17px] font-extrabold tracking-tight">Admissions funnel</div><button onClick={() => goTo('admissions')} className="text-xs font-extrabold text-[#EE5A28]">Open CRM →</button></div>
             <div className="mt-4 space-y-2.5 flex-1">
               {STAGES.map(s => { const n = stats.pipelineCount?.[s.key] || 0; return (
@@ -761,7 +1106,7 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
       setCertTouched(!!existing.certificateName); setPronounTouched(!!existing.pronoun);
     } else { setForm({ ...empty, course: courses[0]?.name || '' }); setCertTouched(false); setPronounTouched(false); }
   }, [existing, open, courses]);
-  const showFinance = can(currentUser, 'finance.view');
+  const showFinance = can(currentUser, 'finance.view') || can(currentUser, 'finance.collect');
 
   const submit = async () => {
     if (!form.firstName || !form.lastName || !form.email || !form.course) return toast.error('Name, email and course required');
@@ -840,7 +1185,7 @@ function StudentFormDialog({ open, setOpen, existing, batches, courses, folders,
 // ---------------- STUDENT DETAIL ----------------
 function StudentDetailDialog({ student, open, setOpen, onEdit, onDelete, currentUser }) {
   const [fees, setFees] = useState(null);
-  const showFinance = can(currentUser, 'finance.view');
+  const showFinance = can(currentUser, 'finance.view') || can(currentUser, 'finance.collect');
   useEffect(() => { setFees(null); if (!student || !showFinance) return; api('/fees').then(r => setFees(r.fees.filter(f => f.studentId === student.id))).catch(() => {}); }, [student, showFinance]);
   if (!student) return null;
   const canSeePw = can(currentUser, 'students.view_passwords');
@@ -1806,6 +2151,72 @@ function ReceiptView({ receipt, onClose }) {
 }
 
 // ---------------- FEES ----------------
+// Batch-wise finance (Super Admin): total fee, paid and pending per batch + grand total
+function BatchFinancePanel({ data, onOpen }) {
+  const rows = data?.rows || [];
+  const t = data?.totals || { total: 0, paid: 0, pending: 0, students: 0, overdue: 0 };
+  const [sort, setSort] = useState('total');
+  if (!rows.length) return null;
+  const sorted = [...rows].sort((a, b) => sort === 'name' ? String(a.name).localeCompare(String(b.name)) : (b[sort] || 0) - (a[sort] || 0));
+  const max = Math.max(1, ...rows.map(r => r.total));
+  const pctAll = t.total > 0 ? Math.round((t.paid / t.total) * 100) : 0;
+  const shortINR = (n) => n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : formatINR(n);
+  return (
+    <div className="rounded-[28px] bg-white p-5 md:p-6 space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#84858C]">BATCH-WISE FINANCE</div><div className="text-xl font-extrabold tracking-tight mt-1">How much each batch has paid</div></div>
+        <div className="flex items-center gap-1 bg-[#F2F1EE] rounded-full p-1 text-xs font-extrabold">
+          {[['total', 'Total'], ['paid', 'Paid'], ['pending', 'Pending'], ['name', 'A–Z']].map(([k, l]) => <button key={k} onClick={() => setSort(k)} className={`px-3 py-1.5 rounded-full ${sort === k ? 'bg-[#17181C] text-white' : 'text-[#5C5D64]'}`}>{l}</button>)}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-2xl bg-[#17181C] text-white p-4"><div className="text-[10px] font-extrabold tracking-[0.14em] text-[#A9AAB1]">TOTAL FEES (ALL BATCHES)</div><div className="text-2xl font-extrabold tracking-tight mt-1">{formatINR(t.total)}</div><div className="text-xs text-[#A9AAB1] mt-0.5">{t.students} students</div></div>
+        <div className="rounded-2xl bg-[#E6F4EC] text-[#1F7A50] p-4"><div className="text-[10px] font-extrabold tracking-[0.14em]">PAYMENT RECEIVED</div><div className="text-2xl font-extrabold tracking-tight mt-1">{formatINR(t.paid)}</div><div className="text-xs font-bold mt-0.5">{pctAll}% collected</div></div>
+        <div className="rounded-2xl bg-[#FDE8E8] text-[#B42318] p-4"><div className="text-[10px] font-extrabold tracking-[0.14em]">STILL PENDING</div><div className="text-2xl font-extrabold tracking-tight mt-1">{formatINR(t.pending)}</div><div className="text-xs font-bold mt-0.5">{100 - pctAll}% to collect</div></div>
+        <div className="rounded-2xl bg-[#FFF3C4] text-[#7A5A00] p-4"><div className="text-[10px] font-extrabold tracking-[0.14em]">OVERDUE (PAST DUE DATE)</div><div className="text-2xl font-extrabold tracking-tight mt-1">{formatINR(t.overdue)}</div><div className="text-xs font-bold mt-0.5">needs follow-up</div></div>
+      </div>
+
+      <div className="space-y-3">
+        {sorted.map(r => { const pct = r.total > 0 ? Math.round((r.paid / r.total) * 100) : 0; return (
+          <button key={r.batchId || 'none'} onClick={() => onOpen(r.batchId)} className="w-full text-left group">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="min-w-0 flex items-center gap-2"><span className="font-extrabold truncate group-hover:text-[#EE5A28]">{r.name}</span><span className="text-[11px] font-bold text-[#84858C] truncate">{r.course}{r.facultyName ? ` · ${r.facultyName}` : ''}</span></div>
+              <div className="flex items-center gap-3 text-xs font-extrabold"><span className="text-[#5C5D64]">{r.students} students</span><span className="text-[#1F7A50]">{shortINR(r.paid)} paid</span><span className="text-[#B42318]">{shortINR(r.pending)} pending</span><span className="rounded-full bg-[#F2F1EE] px-2 py-0.5">{pct}%</span></div>
+            </div>
+            <div className="mt-1.5 h-3.5 rounded-full bg-[#F2F1EE] overflow-hidden" style={{ width: `${Math.max(18, (r.total / max) * 100)}%` }}>
+              <div className="h-full flex">
+                <div className="h-full bg-[#1F8A5B] transition-all duration-700" style={{ width: `${pct}%` }} />
+                <div className="h-full bg-[#F4B4A6]" style={{ width: `${100 - pct}%` }} />
+              </div>
+            </div>
+          </button>
+        ); })}
+      </div>
+
+      <div className="overflow-x-auto -mx-1">
+        <table className="w-full text-sm min-w-[640px]">
+          <thead><tr className="text-left text-[11px] font-extrabold tracking-[0.1em] text-[#84858C] uppercase border-b border-[#F2F1EE]"><th className="py-2 px-2">Batch</th><th className="py-2 px-2 text-right">Students</th><th className="py-2 px-2 text-right">Total fee</th><th className="py-2 px-2 text-right">Paid</th><th className="py-2 px-2 text-right">Pending</th><th className="py-2 px-2 text-right">Overdue</th><th className="py-2 px-2 text-right">Paid / Partial / Not paid</th></tr></thead>
+          <tbody>
+            {sorted.map(r => (
+              <tr key={r.batchId || 'none'} onClick={() => onOpen(r.batchId)} className="border-b border-[#F7F6F3] hover:bg-[#FFF8F4] cursor-pointer">
+                <td className="py-2.5 px-2 font-bold">{r.name}</td>
+                <td className="py-2.5 px-2 text-right">{r.students}</td>
+                <td className="py-2.5 px-2 text-right font-bold">{formatINR(r.total)}</td>
+                <td className="py-2.5 px-2 text-right font-bold text-[#1F7A50]">{formatINR(r.paid)}</td>
+                <td className="py-2.5 px-2 text-right font-bold text-[#B42318]">{formatINR(r.pending)}</td>
+                <td className="py-2.5 px-2 text-right text-[#7A5A00]">{r.overdue ? formatINR(r.overdue) : '—'}</td>
+                <td className="py-2.5 px-2 text-right text-xs font-bold"><span className="text-[#1F7A50]">{r.fullyPaid}</span> / <span className="text-[#7A5A00]">{r.partial}</span> / <span className="text-[#B42318]">{r.notPaid}</span></td>
+              </tr>
+            ))}
+            <tr className="bg-[#17181C] text-white"><td className="py-3 px-2 font-extrabold rounded-l-xl">TOTAL</td><td className="py-3 px-2 text-right font-bold">{t.students}</td><td className="py-3 px-2 text-right font-extrabold">{formatINR(t.total)}</td><td className="py-3 px-2 text-right font-extrabold text-[#7EE2A8]">{formatINR(t.paid)}</td><td className="py-3 px-2 text-right font-extrabold text-[#FF9A8A]">{formatINR(t.pending)}</td><td className="py-3 px-2 text-right">{t.overdue ? formatINR(t.overdue) : '—'}</td><td className="py-3 px-2 text-right rounded-r-xl font-bold">{pctAll}% collected</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Fees({ currentUser }) {
   const [tab, setTab] = useState('fees'); // 'fees' | 'expenses'
   const isSuper = currentUser?.role === 'super_admin';
@@ -1826,14 +2237,20 @@ function Fees({ currentUser }) {
   const [collectForm, setCollectForm] = useState({ mode: 'cash', note: '', referenceNo: '', bankName: '' });
   const [payments, setPayments] = useState([]);
   const [paidEdit, setPaidEdit] = useState(null); // { fee, idx, payment, form }
+  const [loaded, setLoaded] = useState(false);
   const canCollect = can(currentUser, 'finance.collect');
+  // Finance totals (collected / pending / batch-wise) are for the Super Admin only
+  const isFinanceAdmin = can(currentUser, 'finance.view');
 
   const loadPayments = async () => { try { const r = await api('/payments'); setPayments(r.payments || []); return r.payments || []; } catch { return []; } };
   const load = async () => {
-    const [f, s, st, b] = await Promise.all([api('/fees'), api('/fees/stats'), api('/students'), api('/batches')]);
-    setFees(f.fees); setStats(s); setStudents(st.students); setBatches(b.batches);
-    loadPayments();
-    return f.fees;
+    try {
+      const [f, s, st, b] = await Promise.all([api('/fees'), isFinanceAdmin ? api('/fees/stats') : Promise.resolve(null), api('/students').catch(() => ({ students: [] })), api('/batches').catch(() => ({ batches: [] }))]);
+      setFees(f.fees); setStats(s); setStudents(st.students || []); setBatches(b.batches || []);
+      loadPayments();
+      setLoaded(true);
+      return f.fees;
+    } catch (e) { toast.error(e.message); setLoaded(true); return []; }
   };
 
   const openPaidEdit = (fee, idx) => {
@@ -1918,9 +2335,9 @@ function Fees({ currentUser }) {
     return f.studentName?.toLowerCase().includes(search.toLowerCase());
   });
 
-  if (!stats) return <div className="text-slate-500">Loading...</div>;
+  if (!loaded) return <div className="text-slate-500 flex items-center justify-center h-64"><div className="animate-pulse font-bold">Loading fees…</div></div>;
   const openBatch = openBatchId && !['__all__','__unassigned__'].includes(openBatchId) ? batches.find(b => b.id === openBatchId) : null;
-  const kpis = [
+  const kpis = !stats ? [] : [
     { label: 'Total Collected', value: formatINR(stats.totalRevenue), icon: CheckCircle2, bg: 'bg-emerald-100', text: 'text-emerald-700' },
     { label: 'Total Pending', value: formatINR(stats.pendingRevenue), icon: AlertCircle, bg: 'bg-red-100', text: 'text-red-700' },
     { label: 'Fully Paid', value: stats.fullyPaid, icon: CheckCircle2, bg: 'bg-orange-100', text: 'text-orange-700' },
@@ -1930,8 +2347,8 @@ function Fees({ currentUser }) {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>{openBatch ? (<><Button variant="ghost" size="sm" onClick={() => setOpenBatchId(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><FolderOpen className="w-7 h-7 text-orange-500" /> {openBatch.name} · Fees</h1></>) : (<><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Fees & Finance</h1><p className="text-slate-500">Manage collections, EMIs & installments</p></>)}</div>
-        {tab === 'fees' && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Fee</Button>}
+        <div>{openBatch ? (<><Button variant="ghost" size="sm" onClick={() => setOpenBatchId(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight flex items-center gap-3"><FolderOpen className="w-7 h-7 text-orange-500" /> {openBatch.name} · Fees</h1></>) : (<><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{isFinanceAdmin ? 'Fees & Finance' : 'Student Fees'}</h1><p className="text-slate-500">{isFinanceAdmin ? 'Collections, batch-wise finance, EMIs & installments' : 'Add fee plans, collect installments & update payments'}</p></>)}</div>
+        {tab === 'fees' && canCollect && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Fee</Button>}
       </div>
 
       {isSuper && (
@@ -1943,22 +2360,23 @@ function Fees({ currentUser }) {
 
       {tab === 'expenses' && isSuper && <ExpensesPanel currentUser={currentUser} />}
       {!(tab === 'expenses' && isSuper) && <>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {isFinanceAdmin && <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {kpis.map(c => (<Card key={c.label} className="rounded-3xl border-0 shadow-none"><CardContent className="p-5"><div className={`w-10 h-10 rounded-xl ${c.bg} ${c.text} flex items-center justify-center`}><c.icon className="w-5 h-5" /></div><div className="mt-3 text-2xl font-bold">{c.value}</div><div className="text-sm text-slate-500">{c.label}</div></CardContent></Card>))}
-      </div>
+      </div>}
 
       {!openBatchId && (
         <>
-          <div className="grid md:grid-cols-2 gap-4">
-            {Object.entries(stats.byCourse).map(([course, d]) => (
+          {isFinanceAdmin && stats?.byBatch && <BatchFinancePanel data={stats.byBatch} onOpen={(id) => setOpenBatchId(id || '__unassigned__')} />}
+          {isFinanceAdmin && <div className="grid md:grid-cols-2 gap-4">
+            {Object.entries(stats?.byCourse || {}).map(([course, d]) => (
               <Card key={course} className="rounded-3xl border-0 shadow-none"><CardHeader className="pb-2"><CardTitle className="text-base">{course}</CardTitle><CardDescription>{d.count} students</CardDescription></CardHeader><CardContent><div className="flex justify-between text-sm mb-1"><span className="text-emerald-700 font-semibold">Collected</span><span>{formatINR(d.collected)}</span></div><div className="flex justify-between text-sm mb-3"><span className="text-red-600 font-semibold">Pending</span><span>{formatINR(d.pending)}</span></div><Progress value={d.collected + d.pending > 0 ? (d.collected / (d.collected + d.pending)) * 100 : 0} className="h-2" /></CardContent></Card>
             ))}
-          </div>
+          </div>}
           <div>
             <div className="flex items-center justify-between mb-3"><h3 className="font-bold text-lg">Batch Folders</h3><Button variant="outline" size="sm" onClick={() => setOpenBatchId('__all__')}>Show All Fees</Button></div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
               {batches.map(b => (
-                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div><div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div></CardContent></Card></button>
+                <button key={b.id} onClick={() => setOpenBatchId(b.id)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-24 bg-gradient-to-br from-orange-500 to-red-500 relative"><Folder className="absolute right-4 bottom-4 w-16 h-16 text-white/20" /><div className="absolute top-4 left-4 text-white/90 text-xs font-semibold">{b.course}</div></div><CardContent className="p-4"><div className="font-bold text-lg">{b.name}</div>{isFinanceAdmin ? <div className="grid grid-cols-2 gap-2 mt-3 text-sm"><div><div className="text-xs text-slate-500">Collected</div><div className="font-bold text-emerald-600">{formatINR(b.totalRevenue)}</div></div><div><div className="text-xs text-slate-500">Pending</div><div className="font-bold text-red-500">{formatINR(b.pendingRevenue)}</div></div></div> : <div className="mt-2 text-sm text-slate-500">{b.studentsCount || 0} students · {fees.filter(f => f.batchId === b.id).length} fee plans · open to manage</div>}</CardContent></Card></button>
               ))}
             </div>
           </div>
@@ -2063,9 +2481,9 @@ function Fees({ currentUser }) {
             </div>
 
             <DialogFooter className="flex-wrap gap-2 px-6 pb-6">
-              <Button variant="outline" onClick={() => { setEditForm({ totalAmount: detail.totalAmount, installmentCount: detail.installmentCount || detail.installments?.length || 3, customInstallments: (detail.installments || []).map(i => ({ amount: i.amount, dueDate: i.dueDate, label: i.label, paid: i.paid, method: i.method })), useCustom: true }); setEditOpen(true); }}><Edit3 className="w-4 h-4 mr-1" /> Edit Schedule</Button>
+              {canCollect && <Button variant="outline" onClick={() => { setEditForm({ totalAmount: detail.totalAmount, installmentCount: detail.installmentCount || detail.installments?.length || 3, customInstallments: (detail.installments || []).map(i => ({ amount: i.amount, dueDate: i.dueDate, label: i.label, paid: i.paid, method: i.method })), useCustom: true }); setEditOpen(true); }}><Edit3 className="w-4 h-4 mr-1" /> Edit Schedule</Button>}
               {detail.installments?.some(i => i.paid) && <Button variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-50" onClick={() => downloadFullReceipt({ fee: detail, payments })}><Download className="w-4 h-4 mr-1" /> {detail.status === 'paid' ? 'Full Receipt' : 'Fee Statement'}</Button>}
-              <Button variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => del(detail.id)}><Trash2 className="w-4 h-4 mr-1" /> Delete Fee</Button>
+              {canCollect && <Button variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={() => del(detail.id)}><Trash2 className="w-4 h-4 mr-1" /> Delete Fee</Button>}
               <Button onClick={() => setDetail(null)}>Close</Button>
             </DialogFooter>
           </>)}
@@ -2249,11 +2667,24 @@ function PaymentHistory({ currentUser }) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({});
   const isSuper = currentUser?.role === 'super_admin';
+  const isFinanceAdmin = can(currentUser, 'finance.view');
+  const canEditPay = can(currentUser, 'finance.collect');
 
   const load = async () => {
     try {
-      const [p, s, f] = await Promise.all([api('/payments'), api('/payments/stats'), api('/fees')]);
-      setPayments(p.payments || []); setStats(s);
+      const [p, s, f] = await Promise.all([api('/payments'), isFinanceAdmin ? api('/payments/stats') : Promise.resolve(null), api('/fees')]);
+      // Non-admins get no totals; only a per-student summary so the student drill-down still works
+      let st = s;
+      if (!st) {
+        const studentSummary = {};
+        for (const fee of f.fees || []) {
+          if (!fee.studentId) continue;
+          const r = (studentSummary[fee.studentId] ||= { studentName: fee.studentName, studentPhone: fee.studentPhone || '', course: fee.course, batchName: fee.batchName || '', total: 0, paid: 0, pending: 0 });
+          r.total += Number(fee.totalAmount) || 0; r.paid += Number(fee.paidAmount) || 0; r.pending += Number(fee.pendingAmount) || 0;
+        }
+        st = { studentSummary };
+      }
+      setPayments(p.payments || []); setStats(st);
       // Build a list of pending installment rows so admins can see who owes
       const pend = [];
       for (const fee of f.fees || []) {
@@ -2367,8 +2798,8 @@ function PaymentHistory({ currentUser }) {
         </div>
       </div>
 
-      {/* KPI CARDS — Mode Breakdown + Pending */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      {/* KPI CARDS — Mode Breakdown + Pending (Super Admin only) */}
+      {isFinanceAdmin && <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
           { k: 'all', tag: 'ALL MODES', amt: totalReceived, sub: `${stats?.count || 0} txns · total received`, bg: 'bg-[#17181C] text-white', chip: 'bg-white/15 text-white', on: modeFilter === 'all' && statusFilter !== 'pending', click: () => setModeFilter('all'), ring: '#EE5A28' },
           { k: 'cash', tag: 'CASH', amt: stats?.byMode?.cash || 0, sub: `${stats?.byModeCount?.cash || 0} txns`, bg: 'bg-[#E6F4EC] text-[#1F7A50]', chip: 'bg-white text-[#1F7A50]', on: modeFilter === 'cash', click: () => setModeFilter('cash'), ring: '#EE5A28' },
@@ -2383,7 +2814,7 @@ function PaymentHistory({ currentUser }) {
             <span className="text-xs font-bold opacity-70">{c.sub}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Batch-wise Pending Breakdown */}
       {stats?.pendingByBatch && Object.keys(stats.pendingByBatch).length > 0 && (
@@ -2486,7 +2917,7 @@ function PaymentHistory({ currentUser }) {
                     <td className="px-4 py-4 text-right" onClick={e => e.stopPropagation()}>
                       <div className="flex justify-end gap-1">
                         {!isPending && <button onClick={() => downloadInstallmentReceipt({ payment: p })} className="text-emerald-600 hover:bg-emerald-50 rounded p-1.5" title="Download receipt"><Download className="w-4 h-4" /></button>}
-                        {!isPending && <button onClick={() => openEdit(p)} className="text-orange-600 hover:bg-orange-100 rounded p-1.5" title="Edit"><Edit3 className="w-4 h-4" /></button>}
+                        {!isPending && canEditPay && <button onClick={() => openEdit(p)} className="text-orange-600 hover:bg-orange-100 rounded p-1.5" title="Edit"><Edit3 className="w-4 h-4" /></button>}
                         <button onClick={() => setStudentDrilldown(p.studentId)} className="text-blue-600 hover:bg-blue-50 rounded p-1.5" title="View student details"><Eye className="w-4 h-4" /></button>
                         {!isPending && isSuper && <button onClick={() => del(p)} className="text-red-500 hover:bg-red-50 rounded p-1.5" title="Delete"><Trash2 className="w-4 h-4" /></button>}
                         {isPending && <Badge className="bg-red-500 text-white border-0 text-[10px]">PENDING</Badge>}
@@ -2506,6 +2937,7 @@ function PaymentHistory({ currentUser }) {
       {/* Bottom Stats Bar — Net Amount + Pending Amount (LIVE from Payment History) */}
       <Card className="rounded-[24px] border-0 bg-[#17181C] text-white sticky bottom-4 shadow-[0_18px_40px_-16px_rgba(23,24,28,0.6)]">
         <CardContent className="p-4 flex items-center gap-4 flex-wrap">
+          {isFinanceAdmin && <>
           <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/[0.07]">
             <div className="w-9 h-9 rounded-xl bg-[#1F8A5B] flex items-center justify-center"><Wallet className="w-5 h-5" /></div>
             <div>
@@ -2520,9 +2952,10 @@ function PaymentHistory({ currentUser }) {
               <div className="font-black text-xl leading-tight">{formatINR(stats?.totalPending || 0)}</div>
             </div>
           </div>
+          </>}
           <div className="text-sm text-[#A9AAB1] flex-1 text-right">
             <div>Showing <b className="text-white">{filtered.length}</b> of {payments.length} payments</div>
-            <div className="text-xs">Filtered total: <b className="text-white">{formatINR(filteredReceived)}</b></div>
+            {isFinanceAdmin && <div className="text-xs">Filtered total: <b className="text-white">{formatINR(filteredReceived)}</b></div>}
           </div>
         </CardContent>
       </Card>
@@ -3090,6 +3523,9 @@ function LMS({ currentUser }) {
     if (currentUser?.role === 'student') { const pg = await api('/lms/my-progress'); setProgress(pg.progress); }
   };
   useEffect(() => { if (selectedCourse) loadCourse(selectedCourse.id); }, [selectedCourse]);
+  const isStudent = currentUser?.role === 'student';
+  // A student is enrolled in one course — open it straight away
+  useEffect(() => { if (isStudent && !selectedCourse && courses.length === 1) setSelectedCourse(courses[0]); }, [courses.length]);
 
   const addModule = async () => { if (!moduleForm.title) return toast.error('Title required'); try { await api('/lms/modules', { method: 'POST', body: JSON.stringify({ ...moduleForm, courseId: selectedCourse.id }) }); notify('Module added'); setModuleOpen(false); setModuleForm({ title: '', order: 0 }); loadCourse(selectedCourse.id); } catch (e) { toast.error(e.message); } };
   const addLesson = async () => { if (!lessonForm.title || !lessonForm.moduleId) return toast.error('Title and module required'); try { await api('/lms/lessons', { method: 'POST', body: JSON.stringify({ ...lessonForm, courseId: selectedCourse.id }) }); notify('Lesson added'); setLessonOpen(false); setLessonForm({ moduleId: '', title: '', type: 'video', contentUrl: '', description: '', duration: '' }); loadCourse(selectedCourse.id); } catch (e) { toast.error(e.message); } };
@@ -3106,9 +3542,10 @@ function LMS({ currentUser }) {
 
   if (!selectedCourse) return (
     <div className="space-y-4">
-      <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Learning Management System</h1><p className="text-slate-500">Select a course to manage modules & lessons</p></div>
+      <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{isStudent ? 'My Courses' : 'Learning Management System'}</h1><p className="text-slate-500">{isStudent ? 'Your enrolled course' : 'Select a course to manage modules & lessons'}</p></div>
+      {isStudent && !courses.length && <div className="rounded-3xl bg-white p-10 text-center text-slate-500"><PlayCircle className="w-10 h-10 mx-auto mb-3 text-slate-300" />No course assigned yet. Please contact your counselor.</div>}
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-500 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div><div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div><div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">Enter Course <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
+        {courses.map(c => (<button key={c.id} onClick={() => setSelectedCourse(c)} className="text-left group"><Card className="rounded-3xl border-0 shadow-none hover:shadow-[0_12px_30px_-12px_rgba(23,24,28,0.25)] transition group-hover:-translate-y-0.5 overflow-hidden"><div className="h-28 bg-gradient-to-br from-orange-500 to-red-500 relative"><PlayCircle className="absolute right-4 bottom-4 w-20 h-20 text-white/20" /><Badge className="absolute top-4 left-4 bg-white text-orange-600 border-0 font-bold">{c.duration}</Badge></div><CardContent className="p-5"><div className="font-bold text-lg">{c.name}</div>{!isStudent && <div className="text-xs text-slate-500 mt-1">{c.studentsCount} students enrolled</div>}<div className="flex items-center gap-1 mt-3 text-orange-500 font-medium text-sm">{isStudent ? 'Continue learning' : 'Enter Course'} <ChevronRight className="w-4 h-4" /></div></CardContent></Card></button>))}
       </div>
     </div>
   );
@@ -3116,7 +3553,7 @@ function LMS({ currentUser }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> All Courses</Button><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{selectedCourse.name}</h1><p className="text-slate-500">{modules.length} modules · {totalLessons} lessons</p></div>
+        <div>{!(isStudent && courses.length <= 1) && <Button variant="ghost" size="sm" onClick={() => setSelectedCourse(null)} className="mb-1 -ml-2"><ArrowLeft className="w-4 h-4 mr-1" /> All Courses</Button>}<h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{selectedCourse.name}</h1><p className="text-slate-500">{modules.length} modules · {totalLessons} lessons</p></div>
         {isAdmin && (<div className="flex gap-2"><Button onClick={() => setModuleOpen(true)} variant="outline" className="rounded-full"><Layers className="w-4 h-4 mr-1" /> New Module</Button><Button onClick={() => { setLessonForm(f => ({ ...f, moduleId: modules[0]?.id || '' })); setLessonOpen(true); }} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Lesson</Button></div>)}
       </div>
 
@@ -3180,107 +3617,243 @@ function Assignments({ currentUser }) {
   const [assignments, setAssignments] = useState([]);
   const [batches, setBatches] = useState([]);
   const [batchFilter, setBatchFilter] = useState('all');
-  const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ title: '', description: '', batchId: '', dueDate: '', maxScore: 100 });
+  const [view, setView] = useState('all'); // all | pending | submitted | graded (students) / all | open | closed (staff)
+  const emptyForm = { title: '', description: '', instructions: '', batchId: '', dueDate: '', dueTime: '23:59', maxScore: 100, submissionType: 'both', allowLate: true, attachments: [], links: [] };
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
+  const [saving, setSaving] = useState(false);
   const [openA, setOpenA] = useState(null);
   const [submissions, setSubmissions] = useState([]);
   const [submitOpen, setSubmitOpen] = useState(false);
-  const [submitForm, setSubmitForm] = useState({ fileUrl: '', notes: '' });
+  const [submitForm, setSubmitForm] = useState({ files: [], links: [], notes: '' });
+  const [grades, setGrades] = useState({});
   const isAdmin = can(currentUser, 'assignments.manage');
+  const isStudent = currentUser?.role === 'student';
 
   const load = async () => {
-    const url = currentUser?.role === 'student' ? '/assignments/my' : `/assignments${batchFilter !== 'all' ? '?batchId=' + batchFilter : ''}`;
-    const [a, b] = await Promise.all([api(url), api('/batches')]);
-    setAssignments(a.assignments); setBatches(b.batches);
+    try {
+      const url = isStudent ? '/assignments/my' : `/assignments${batchFilter !== 'all' ? '?batchId=' + batchFilter : ''}`;
+      const [a, b] = await Promise.all([api(url), isStudent ? Promise.resolve({ batches: [] }) : api('/batches').catch(() => ({ batches: [] }))]);
+      setAssignments(a.assignments || []); setBatches(b.batches || []);
+      return a.assignments || [];
+    } catch (e) { toast.error(e.message); return []; }
   };
   useEffect(() => { load(); }, [batchFilter]);
 
-  const submitAssign = async () => { if (!form.title || !form.batchId) return toast.error('Title and batch required'); const b = batches.find(x => x.id === form.batchId); try { await api('/assignments', { method: 'POST', body: JSON.stringify({ ...form, batchName: b?.name }) }); notify('Assignment created', form.title); setAddOpen(false); load(); setForm({ title: '', description: '', batchId: '', dueDate: '', maxScore: 100 }); } catch (e) { toast.error(e.message); } };
-  const del = async (id) => { if (!confirm('Delete assignment?')) return; await api(`/assignments/${id}`, { method: 'DELETE' }); notify('Deleted'); load(); };
-  const openDetail = async (a) => { setOpenA(a); if (isAdmin) { const r = await api(`/assignments/${a.id}/submissions`); setSubmissions(r.submissions); } };
-  const submitWork = async () => { if (!submitForm.fileUrl) return toast.error('URL required'); try { await api(`/assignments/${openA.id}/submit`, { method: 'POST', body: JSON.stringify(submitForm) }); notify('Submitted', 'Assignment submission received'); setSubmitOpen(false); setSubmitForm({ fileUrl: '', notes: '' }); load(); openDetail(openA); } catch (e) { toast.error(e.message); } };
-  const grade = async (subId, gradeVal, feedback) => { try { await api(`/assignments/grade`, { method: 'POST', body: JSON.stringify({ submissionId: subId, grade: gradeVal, feedback }) }); notify('Graded'); openDetail(openA); } catch (e) { toast.error(e.message); } };
+  const deadlineOf = (a) => a?.dueDate ? new Date(`${a.dueDate}T${a.dueTime || '23:59'}:00+05:30`) : null;
+  const isOverdue = (a) => { const d = deadlineOf(a); return !!d && Date.now() > d.getTime(); };
+  const dueLabel = (a) => {
+    const d = deadlineOf(a); if (!d) return 'No due date';
+    const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
+    const when = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + (a.dueTime ? `, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : '');
+    if (days < 0) return `Closed ${when}`;
+    if (days === 0) return `Due today · ${when}`;
+    if (days === 1) return `Due tomorrow · ${when}`;
+    return `Due in ${days} days · ${when}`;
+  };
+  const statusOf = (a) => {
+    const s = a.mySubmission;
+    if (s && s.grade !== null && s.grade !== undefined) return { k: 'graded', label: `Graded ${s.grade}/${a.maxScore}`, cls: 'bg-[#E6F4EC] text-[#1F7A50]' };
+    if (s) return { k: 'submitted', label: s.late ? 'Submitted late' : 'Submitted', cls: s.late ? 'bg-[#FFF3C4] text-[#7A5A00]' : 'bg-[#E3ECFF] text-[#2A4BB8]' };
+    if (isOverdue(a)) return { k: 'pending', label: a.allowLate === false ? 'Missed' : 'Overdue', cls: 'bg-[#FDE8E8] text-[#B42318]' };
+    return { k: 'pending', label: 'To do', cls: 'bg-[#FFF0E9] text-[#B4401A]' };
+  };
+
+  const openCreate = () => { setEditingId(null); setForm({ ...emptyForm, batchId: batchFilter !== 'all' ? batchFilter : '' }); setFormOpen(true); };
+  const openEditA = (a) => { setEditingId(a.id); setForm({ title: a.title || '', description: a.description || '', instructions: a.instructions || '', batchId: a.batchId || '', dueDate: a.dueDate || '', dueTime: a.dueTime || '23:59', maxScore: a.maxScore || 100, submissionType: a.submissionType || 'both', allowLate: a.allowLate !== false, attachments: a.attachments || [], links: a.links || [] }); setFormOpen(true); };
+  const saveAssign = async () => {
+    if (!form.title.trim() || !form.batchId) return toast.error('Title and batch required');
+    setSaving(true);
+    try {
+      if (editingId) { await api(`/assignments/${editingId}`, { method: 'PATCH', body: JSON.stringify(form) }); notify('Assignment updated', form.title); }
+      else { await api('/assignments', { method: 'POST', body: JSON.stringify(form) }); notify('Assignment created', form.title); }
+      setFormOpen(false);
+      const list = await load();
+      if (openA && editingId) setOpenA(list.find(x => x.id === editingId) || null);
+    } catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  const del = async (id) => { if (!confirm('Delete this assignment and all its submissions?')) return; try { await api(`/assignments/${id}`, { method: 'DELETE' }); notify('Deleted'); setOpenA(null); load(); } catch (e) { toast.error(e.message); } };
+  const openDetail = async (a) => {
+    setOpenA(a); setSubmissions([]); setGrades({});
+    if (isAdmin) { try { const r = await api(`/assignments/${a.id}/submissions`); setSubmissions(r.submissions || []); } catch (e) { toast.error(e.message); } }
+  };
+  const startSubmit = () => { const s = openA?.mySubmission; setSubmitForm({ files: s?.files || [], links: s?.links?.length ? s.links : (s?.fileUrl ? [{ url: s.fileUrl, label: '' }] : []), notes: s?.notes || '' }); setSubmitOpen(true); };
+  const submitWork = async () => {
+    const t = openA.submissionType || 'both';
+    if (t === 'file' && !submitForm.files.length) return toast.error('Please attach at least one file');
+    if (t === 'link' && !submitForm.links.length) return toast.error('Please add your work link');
+    if (!submitForm.files.length && !submitForm.links.length && !submitForm.notes.trim()) return toast.error('Attach a file, add a link or write your answer');
+    setSaving(true);
+    try {
+      await api(`/assignments/${openA.id}/submit`, { method: 'POST', body: JSON.stringify(submitForm) });
+      notify('Submitted! 🎉', 'Your work has been sent to your faculty');
+      setSubmitOpen(false);
+      const list = await load(); setOpenA(list.find(x => x.id === openA.id) || null);
+    } catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  const saveGrade = async (s) => {
+    const g = grades[s.id] || {};
+    const gradeVal = g.grade !== undefined ? g.grade : (s.grade ?? '');
+    const feedback = g.feedback !== undefined ? g.feedback : (s.feedback || '');
+    if (gradeVal !== '' && (Number(gradeVal) < 0 || Number(gradeVal) > Number(openA.maxScore || 100))) return toast.error(`Grade must be between 0 and ${openA.maxScore}`);
+    try { await api('/assignments/grade', { method: 'POST', body: JSON.stringify({ submissionId: s.id, grade: gradeVal, feedback }) }); notify('Grade saved', s.studentName); openDetail(openA); load(); } catch (e) { toast.error(e.message); }
+  };
+
+  const visible = assignments.filter(a => {
+    if (view === 'all') return true;
+    if (isStudent) return statusOf(a).k === view;
+    return view === 'open' ? !isOverdue(a) : isOverdue(a);
+  });
+  const counts = isStudent ? ['pending', 'submitted', 'graded'].reduce((o, k) => ({ ...o, [k]: assignments.filter(a => statusOf(a).k === k).length }), {}) : { open: assignments.filter(a => !isOverdue(a)).length, closed: assignments.filter(isOverdue).length };
+  const tabs = isStudent ? [['all', 'All'], ['pending', 'To do'], ['submitted', 'Submitted'], ['graded', 'Graded']] : [['all', 'All'], ['open', 'Open'], ['closed', 'Closed']];
+  const subTypeLabel = { file: 'File upload', link: 'Link', both: 'File / link / text' };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Assignments</h1><p className="text-slate-500">{assignments.length} assignments</p></div>
-        <div className="flex gap-2">
-          {isAdmin && <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Batches</SelectItem>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>}
-          {isAdmin && <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Assignment</Button>}
+    <div className="space-y-5">
+      <div className="flex items-end justify-between flex-wrap gap-3">
+        <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{isStudent ? 'My Assignments' : 'Assignments'}</h1><p className="text-slate-500">{isStudent ? `${counts.pending || 0} to do · ${counts.submitted || 0} submitted · ${counts.graded || 0} graded` : `${assignments.length} assignments · ${assignments.reduce((a, x) => a + (x.submissionsCount || 0), 0)} submissions`}</p></div>
+        <div className="flex gap-2 flex-wrap">
+          {!isStudent && <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Batches</SelectItem>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>}
+          {isAdmin && <Button onClick={openCreate} className="rounded-full bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Plus className="w-4 h-4 mr-1" /> New Assignment</Button>}
         </div>
       </div>
 
-      <div className="grid md:grid-cols-2 gap-4">
-        {assignments.map(a => (
-          <Card key={a.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition cursor-pointer" onClick={() => openDetail(a)}>
-            <CardContent className="p-5">
-              <div className="flex items-start justify-between"><div className="flex-1 min-w-0"><div className="flex items-center gap-2"><ClipboardList className="w-4 h-4 text-orange-500" /><div className="font-bold">{a.title}</div></div><div className="text-xs text-slate-500 mt-1">{a.batchName} · Due {a.dueDate}</div></div>{isAdmin && <Button size="icon" variant="ghost" className="text-red-500 h-8 w-8" onClick={(e) => { e.stopPropagation(); del(a.id); }}><Trash2 className="w-3.5 h-3.5" /></Button>}</div>
-              <div className="text-sm text-slate-600 mt-2 line-clamp-2">{a.description}</div>
-              <div className="flex items-center gap-3 mt-4 pt-4 border-t text-xs">
-                <div className="flex items-center gap-1"><Trophy className="w-3 h-3 text-amber-500" /><span>Max {a.maxScore} pts</span></div>
-                {isAdmin && <div className="flex items-center gap-1"><Upload className="w-3 h-3 text-emerald-500" /><span>{a.submissionsCount || 0} submissions</span></div>}
-                {a.mySubmission && <Badge className={`ml-auto border-0 ${a.mySubmission.grade !== null ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{a.mySubmission.grade !== null ? `Graded: ${a.mySubmission.grade}/${a.maxScore}` : 'Submitted'}</Badge>}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-        {!assignments.length && <div className="col-span-2 text-center py-10 text-slate-400"><ClipboardList className="w-12 h-12 mx-auto mb-3 opacity-30" /><div>No assignments yet</div></div>}
+      <div className="inline-flex bg-white p-1 rounded-full flex-wrap">
+        {tabs.map(([k, l]) => <button key={k} onClick={() => setView(k)} className={`px-4 py-2 rounded-full text-xs font-extrabold transition ${view === k ? 'bg-[#17181C] text-white' : 'text-[#5C5D64] hover:text-[#17181C]'}`}>{l}{k !== 'all' && counts[k] !== undefined ? <span className="ml-1.5 opacity-70">{counts[k]}</span> : null}</button>)}
       </div>
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}><DialogContent><DialogHeader><DialogTitle>New Assignment</DialogTitle></DialogHeader><div className="space-y-3"><Field label="Title" full><Input value={form.title} onChange={e => setForm({...form, title: e.target.value})} /></Field><Field label="Description" full><Textarea rows={3} value={form.description} onChange={e => setForm({...form, description: e.target.value})} /></Field><Field label="Batch" full><Select value={form.batchId} onValueChange={v => setForm({...form, batchId: v})}><SelectTrigger><SelectValue placeholder="Select batch" /></SelectTrigger><SelectContent>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select></Field><div className="grid grid-cols-2 gap-3"><Field label="Due Date"><Input type="date" value={form.dueDate} onChange={e => setForm({...form, dueDate: e.target.value})} /></Field><Field label="Max Score"><Input type="number" value={form.maxScore} onChange={e => setForm({...form, maxScore: Number(e.target.value)})} /></Field></div></div><DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={submitAssign} className="bg-orange-500 hover:bg-orange-600 text-white">Create</Button></DialogFooter></DialogContent></Dialog>
+      <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {visible.map(a => { const st = isStudent ? statusOf(a) : null; const over = isOverdue(a); return (
+          <button key={a.id} onClick={() => openDetail(a)} className="text-left rounded-[26px] bg-white p-5 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(23,24,28,0.35)] transition flex flex-col gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center flex-shrink-0"><ClipboardList className="w-5 h-5" /></span>
+              {st ? <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${st.cls}`}>{st.label}</span> : <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${over ? 'bg-[#F2F1EE] text-[#6E6F76]' : 'bg-[#E6F4EC] text-[#1F7A50]'}`}>{over ? 'Closed' : 'Open'}</span>}
+            </div>
+            <div className="min-w-0"><div className="font-extrabold text-[17px] tracking-tight line-clamp-2">{a.title}</div><div className="text-xs text-[#6E6F76] mt-1 font-semibold">{a.batchName || '—'}{a.createdByName ? ` · by ${a.createdByName}` : ''}</div></div>
+            {a.description && <div className="text-sm text-[#5C5D64] line-clamp-2">{a.description}</div>}
+            <div className="mt-auto pt-3 border-t border-[#F2F1EE] flex items-center gap-x-3 gap-y-1.5 flex-wrap text-[11px] font-bold text-[#5C5D64]">
+              <span className={`flex items-center gap-1 ${over && !(a.mySubmission) ? 'text-[#B42318]' : ''}`}><CalendarClock className="w-3.5 h-3.5" />{dueLabel(a)}</span>
+              <span className="flex items-center gap-1"><Trophy className="w-3.5 h-3.5 text-amber-500" />{a.maxScore} pts</span>
+              {(a.attachments?.length || 0) + (a.links?.length || 0) > 0 && <span className="flex items-center gap-1"><Paperclip className="w-3.5 h-3.5" />{(a.attachments?.length || 0) + (a.links?.length || 0)}</span>}
+              {!isStudent && <span className="flex items-center gap-1 ml-auto text-[#1F7A50]"><Upload className="w-3.5 h-3.5" />{a.submissionsCount || 0} submitted</span>}
+            </div>
+          </button>
+        ); })}
+        {!visible.length && <div className="md:col-span-2 xl:col-span-3 rounded-[26px] bg-white text-center py-14 text-slate-400"><ClipboardList className="w-12 h-12 mx-auto mb-3 opacity-30" /><div className="font-bold">{assignments.length ? 'Nothing here' : 'No assignments yet'}</div></div>}
+      </div>
 
-      <Dialog open={!!openA} onOpenChange={(o) => !o && setOpenA(null)}>
+      {/* CREATE / EDIT */}
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
         <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{editingId ? 'Edit Assignment' : 'New Assignment'}</DialogTitle><DialogDescription>Add the brief, reference files and links. Students can submit files, links or text.</DialogDescription></DialogHeader>
+          <div className="space-y-4">
+            <Field label="Title *" full><Input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="e.g. Create a Meta Ads campaign for a local café" /></Field>
+            <Field label="Short description" full><Textarea rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="What is this assignment about?" /></Field>
+            <Field label="Detailed instructions" full><Textarea rows={5} value={form.instructions} onChange={e => setForm({ ...form, instructions: e.target.value })} placeholder={'Step-by-step task, deliverables, evaluation criteria…\n1. …\n2. …'} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Batch *"><Select value={form.batchId} onValueChange={v => setForm({ ...form, batchId: v })}><SelectTrigger><SelectValue placeholder="Select batch" /></SelectTrigger><SelectContent>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select></Field>
+              <Field label="Max score"><Input type="number" min="1" value={form.maxScore} onChange={e => setForm({ ...form, maxScore: Number(e.target.value) })} /></Field>
+              <Field label="Due date"><Input type="date" value={form.dueDate} onChange={e => setForm({ ...form, dueDate: e.target.value })} /></Field>
+              <Field label="Due time"><Input type="time" value={form.dueTime} onChange={e => setForm({ ...form, dueTime: e.target.value })} /></Field>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Students submit as">
+                <Select value={form.submissionType} onValueChange={v => setForm({ ...form, submissionType: v })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="both">Files, links or text</SelectItem><SelectItem value="file">File upload required</SelectItem><SelectItem value="link">Link required (Drive, Canva, Figma…)</SelectItem></SelectContent></Select>
+              </Field>
+              <div className="flex items-center justify-between rounded-xl bg-[#F7F6F3] px-3 py-2 mt-auto"><span className="text-sm font-bold">Allow late submission</span><Switch checked={form.allowLate} onCheckedChange={v => setForm({ ...form, allowLate: v })} className="data-[state=checked]:bg-[#1F8A5B]" /></div>
+            </div>
+            <Field label="Reference files (brief, sample, template…)" full><FilePicker value={form.attachments} onChange={v => setForm(f => ({ ...f, attachments: v }))} purpose="assignment" /></Field>
+            <Field label="Reference links (YouTube, Drive, articles…)" full><LinkEditor value={form.links} onChange={v => setForm(f => ({ ...f, links: v }))} placeholder="https://…" /></Field>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setFormOpen(false)}>Cancel</Button><Button disabled={saving} onClick={saveAssign} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white">{saving ? 'Saving…' : editingId ? 'Save changes' : 'Create assignment'}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* DETAIL */}
+      <Dialog open={!!openA} onOpenChange={(o) => !o && setOpenA(null)}>
+        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0">
           {openA && (<>
-            <DialogHeader><DialogTitle>{openA.title}</DialogTitle><DialogDescription>{openA.batchName} · Due {openA.dueDate} · Max {openA.maxScore} pts</DialogDescription></DialogHeader>
-            <div className="whitespace-pre-wrap text-sm p-4 rounded-xl bg-slate-50">{openA.description}</div>
+            <div className="bg-[#17181C] text-white p-6 relative overflow-hidden">
+              <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-16 -top-20" />
+              <div className="relative flex items-start justify-between gap-3">
+                <div className="min-w-0"><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#A9AAB1]">{(openA.batchName || 'ASSIGNMENT').toUpperCase()}</div><DialogTitle className="text-2xl font-extrabold tracking-tight mt-1 text-white">{openA.title}</DialogTitle></div>
+                {isAdmin && <div className="flex gap-1.5 flex-shrink-0 mr-6"><Button size="sm" variant="secondary" onClick={() => openEditA(openA)}><Pencil className="w-3.5 h-3.5 mr-1" />Edit</Button><Button size="sm" variant="secondary" className="text-red-600" onClick={() => del(openA.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}
+              </div>
+              <div className="relative mt-4 flex flex-wrap gap-2 text-xs font-bold">
+                <span className="rounded-full bg-white/10 px-3 py-1.5 flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" />{dueLabel(openA)}</span>
+                <span className="rounded-full bg-white/10 px-3 py-1.5">{openA.maxScore} points</span>
+                <span className="rounded-full bg-white/10 px-3 py-1.5">Submit: {subTypeLabel[openA.submissionType || 'both']}</span>
+                {openA.allowLate === false && <span className="rounded-full bg-[#D64545] px-3 py-1.5">No late submissions</span>}
+              </div>
+            </div>
+            <div className="p-6 space-y-5">
+              {openA.description && <div className="text-[15px] text-[#3B3D45] whitespace-pre-wrap">{openA.description}</div>}
+              {openA.instructions && <div><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">INSTRUCTIONS</div><div className="rounded-2xl bg-[#F7F6F3] p-4 text-sm whitespace-pre-wrap leading-relaxed">{openA.instructions}</div></div>}
+              {((openA.attachments?.length || 0) > 0 || (openA.links?.length || 0) > 0) && (
+                <div><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">RESOURCES</div><div className="space-y-2"><AttachmentList files={openA.attachments} /><LinkList links={openA.links} /></div></div>
+              )}
 
-            {currentUser?.role === 'student' && (
-              <div>
-                {openA.mySubmission ? (
-                  <div className="p-4 rounded-xl border bg-emerald-50">
-                    <div className="flex items-center justify-between"><div className="font-semibold">Your Submission</div>{openA.mySubmission.grade !== null && <Badge className="bg-emerald-500 text-white border-0">Graded: {openA.mySubmission.grade}/{openA.maxScore}</Badge>}</div>
-                    <a href={openA.mySubmission.fileUrl} target="_blank" rel="noopener" className="text-blue-600 text-sm mt-2 flex items-center gap-1"><Upload className="w-3 h-3" /> {openA.mySubmission.fileUrl}</a>
-                    {openA.mySubmission.notes && <div className="text-xs text-slate-600 mt-2">Notes: {openA.mySubmission.notes}</div>}
-                    {openA.mySubmission.feedback && <div className="text-xs mt-2 p-2 rounded bg-white"><b>Feedback:</b> {openA.mySubmission.feedback}</div>}
-                    <Button size="sm" variant="outline" className="mt-2" onClick={() => setSubmitOpen(true)}>Resubmit</Button>
+              {isStudent && (
+                openA.mySubmission ? (
+                  <div className="rounded-2xl border-2 border-[#D7EEDF] bg-[#F3FAF6] p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap"><div className="font-extrabold flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-[#1F8A5B]" /> Your submission</div><div className="flex items-center gap-2">{openA.mySubmission.late && <Badge className="bg-[#FFF3C4] text-[#7A5A00] border-0">Late</Badge>}{openA.mySubmission.grade !== null && openA.mySubmission.grade !== undefined && <Badge className="bg-[#1F8A5B] text-white border-0">Graded: {openA.mySubmission.grade}/{openA.maxScore}</Badge>}</div></div>
+                    <div className="text-xs text-[#6E6F76]">Submitted {new Date(openA.mySubmission.submittedAt).toLocaleString('en-IN')}{openA.mySubmission.attempts > 1 ? ` · attempt ${openA.mySubmission.attempts}` : ''}</div>
+                    <AttachmentList files={openA.mySubmission.files} />
+                    <LinkList links={openA.mySubmission.links?.length ? openA.mySubmission.links : (openA.mySubmission.fileUrl ? [{ url: openA.mySubmission.fileUrl, label: '' }] : [])} />
+                    {openA.mySubmission.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-white p-3">{openA.mySubmission.notes}</div>}
+                    {openA.mySubmission.feedback && <div className="text-sm rounded-xl bg-white p-3 border-l-4 border-[#EE5A28]"><b>Faculty feedback:</b> {openA.mySubmission.feedback}</div>}
+                    {!(isOverdue(openA) && openA.allowLate === false) && <Button size="sm" variant="outline" onClick={startSubmit}><RotateCcw className="w-3.5 h-3.5 mr-1" /> Edit / resubmit</Button>}
                   </div>
+                ) : (isOverdue(openA) && openA.allowLate === false) ? (
+                  <div className="rounded-2xl bg-[#FDE8E8] text-[#B42318] p-4 text-sm font-bold">The deadline has passed and late submissions are closed.</div>
                 ) : (
-                  <Button onClick={() => setSubmitOpen(true)} className="bg-orange-500 hover:bg-orange-600 text-white w-full"><Upload className="w-4 h-4 mr-1" /> Submit Your Work</Button>
-                )}
-              </div>
-            )}
+                  <Button onClick={startSubmit} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white w-full h-12 text-base"><Upload className="w-5 h-5 mr-1" /> Submit your work</Button>
+                )
+              )}
 
-            {isAdmin && (
-              <div><div className="text-xs font-bold text-slate-500 uppercase mb-2">Submissions ({submissions.length})</div>
-                <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {submissions.map(s => (
-                    <div key={s.id} className="p-3 rounded-xl border">
-                      <div className="flex items-center justify-between"><div className="font-semibold text-sm">{s.studentName}</div><div className="text-xs text-slate-500">{new Date(s.submittedAt).toLocaleString()}</div></div>
-                      <a href={s.fileUrl} target="_blank" rel="noopener" className="text-blue-600 text-xs mt-1 block truncate">{s.fileUrl}</a>
-                      {s.notes && <div className="text-xs text-slate-600 mt-1">Note: {s.notes}</div>}
-                      <div className="flex items-center gap-2 mt-2">
-                        <Input type="number" placeholder="Grade" defaultValue={s.grade || ''} className="w-24 h-8" onBlur={e => e.target.value !== (s.grade === null ? '' : String(s.grade)) && grade(s.id, e.target.value, s.feedback || '')} />
-                        <Input placeholder="Feedback" defaultValue={s.feedback || ''} className="h-8" onBlur={e => e.target.value !== (s.feedback || '') && grade(s.id, s.grade || 0, e.target.value)} />
+              {isAdmin && (
+                <div>
+                  <div className="flex items-center justify-between mb-3"><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C]">SUBMISSIONS ({submissions.length})</div><div className="text-xs font-bold text-[#6E6F76]">{submissions.filter(s => s.grade !== null && s.grade !== undefined).length} graded · {submissions.filter(s => s.late).length} late</div></div>
+                  <div className="space-y-3">
+                    {submissions.map(s => { const g = grades[s.id] || {}; return (
+                      <div key={s.id} className="rounded-2xl border border-[#ECEBE7] p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2.5"><span className="w-9 h-9 rounded-full bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center text-[11px] font-extrabold">{initials(s.studentName)}</span><div><div className="font-bold text-sm">{s.studentName}</div><div className="text-[11px] text-[#6E6F76]">{new Date(s.submittedAt).toLocaleString('en-IN')}{s.attempts > 1 ? ` · attempt ${s.attempts}` : ''}</div></div></div>
+                          <div className="flex gap-1.5">{s.late && <Badge className="bg-[#FFF3C4] text-[#7A5A00] border-0">Late</Badge>}{s.grade !== null && s.grade !== undefined ? <Badge className="bg-[#1F8A5B] text-white border-0">{s.grade}/{openA.maxScore}</Badge> : <Badge className="bg-[#F2F1EE] text-[#5C5D64] border-0">Not graded</Badge>}</div>
+                        </div>
+                        <AttachmentList files={s.files} compact />
+                        <LinkList links={s.links?.length ? s.links : (s.fileUrl ? [{ url: s.fileUrl, label: '' }] : [])} />
+                        {s.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-[#F7F6F3] p-3">{s.notes}</div>}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Input type="number" min="0" max={openA.maxScore} placeholder={`Grade / ${openA.maxScore}`} value={g.grade !== undefined ? g.grade : (s.grade ?? '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], grade: e.target.value } }))} className="w-28 h-9" />
+                          <Input placeholder="Feedback for the student" value={g.feedback !== undefined ? g.feedback : (s.feedback || '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], feedback: e.target.value } }))} className="h-9 flex-1 min-w-[180px]" />
+                          <Button size="sm" onClick={() => saveGrade(s)} className="bg-[#17181C] text-white h-9">Save</Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                  {!submissions.length && <div className="text-sm text-slate-400 text-center py-4">No submissions yet</div>}
+                    ); })}
+                    {!submissions.length && <div className="text-sm text-slate-400 text-center py-6 rounded-2xl bg-[#F7F6F3]">No submissions yet</div>}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </>)}
         </DialogContent>
       </Dialog>
 
+      {/* STUDENT SUBMIT */}
       <Dialog open={submitOpen} onOpenChange={setSubmitOpen}>
-        <DialogContent><DialogHeader><DialogTitle>Submit Assignment</DialogTitle><DialogDescription>Upload your work to Google Drive, Dropbox, or similar and paste the shareable link.</DialogDescription></DialogHeader>
-          <div className="space-y-3">
-            <Field label="Submission Link / File URL" full><Input value={submitForm.fileUrl} onChange={e => setSubmitForm({...submitForm, fileUrl: e.target.value})} placeholder="https://drive.google.com/..." /></Field>
-            <Field label="Notes (optional)" full><Textarea rows={3} value={submitForm.notes} onChange={e => setSubmitForm({...submitForm, notes: e.target.value})} /></Field>
+        <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Submit: {openA?.title}</DialogTitle><DialogDescription>Upload JPG, PNG, PDF, Word, Excel, PPT, ZIP or video files (25 MB each), add links, or write your answer.</DialogDescription></DialogHeader>
+          <div className="space-y-4">
+            {(openA?.submissionType || 'both') !== 'link' && <Field label={`Files${openA?.submissionType === 'file' ? ' *' : ''}`} full><FilePicker value={submitForm.files} onChange={v => setSubmitForm(f => ({ ...f, files: v }))} purpose="submission" /></Field>}
+            {(openA?.submissionType || 'both') !== 'file' && <Field label={`Links${openA?.submissionType === 'link' ? ' *' : ''} (Google Drive, Canva, Figma, website…)`} full><LinkEditor value={submitForm.links} onChange={v => setSubmitForm(f => ({ ...f, links: v }))} /></Field>}
+            <Field label="Answer / notes for your faculty" full><Textarea rows={4} value={submitForm.notes} onChange={e => setSubmitForm(f => ({ ...f, notes: e.target.value }))} placeholder="Write your answer or explain your work…" /></Field>
+            {openA && isOverdue(openA) && <div className="text-xs font-bold rounded-xl bg-[#FFF3C4] text-[#7A5A00] p-3">The due date has passed — this will be marked as a late submission.</div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setSubmitOpen(false)}>Cancel</Button><Button onClick={submitWork} className="bg-orange-500 hover:bg-orange-600 text-white">Submit</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setSubmitOpen(false)}>Cancel</Button><Button disabled={saving} onClick={submitWork} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white">{saving ? 'Submitting…' : 'Submit'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
@@ -3499,7 +4072,7 @@ function RolesPermissions() {
           <TableBody>
             {PERMISSION_GROUPS.map(g => (
               <Fragment key={g.key}>
-                <TableRow className="bg-orange-50/60 hover:bg-orange-50/60"><TableCell colSpan={CONFIGURABLE_ROLES.length + 2} className="text-xs font-bold uppercase tracking-widest text-orange-700">{g.label}</TableCell></TableRow>
+                <TableRow className="bg-orange-50/60 hover:bg-orange-50/60"><TableCell colSpan={CONFIGURABLE_ROLES.length + 2} className="text-xs font-bold uppercase tracking-widest text-orange-700">{g.label}{g.note && <div className="mt-1 normal-case tracking-normal font-semibold text-[11px] text-[#7A5A00] flex items-center gap-1.5"><Lock className="w-3 h-3" />{g.note}</div>}</TableCell></TableRow>
                 {g.items.map(it => (
                   <TableRow key={it.key}>
                     <TableCell className="text-sm font-medium">{it.label}</TableCell>
@@ -3514,7 +4087,9 @@ function RolesPermissions() {
       </CardContent></Card>
       <Card className="rounded-3xl border-0 shadow-none bg-slate-50"><CardContent className="p-4 text-sm text-slate-600 space-y-1">
         <div><b>Only own batches</b>: Faculty sees only batches where they are the assigned faculty, and only students, assignments and community posts of those batches. Other faculty are hidden.</div>
-        <div><b>See ALL fees</b>: amounts, revenue, course prices, batch collections and faculty commission. When off, these are hidden everywhere (dashboard, batches, courses).</div>
+        <div><b>Finance totals</b> (revenue, collected / pending, batch-wise finance, course prices, commissions, expenses) are always <b>Super Admin only</b>.</div>
+        <div><b>Add & manage student fee plans</b>: counselor / academic manager can create fee plans, collect installments and edit schedules — they see each student's own fee, never the totals.</div>
+        <div><b>Community groups</b>: who can create groups. Group creators (and Super Admin) can edit, pin posts and delete their group.</div>
         <div><b>See only OWN fees</b>: for students — they see only their own total, paid and pending amount.</div>
       </CardContent></Card>
     </div>
@@ -3522,82 +4097,260 @@ function RolesPermissions() {
 }
 
 // ---------------- COMMUNITY ----------------
+const GROUP_COLORS = {
+  orange: { bg: 'bg-[#FFE7DB]', text: 'text-[#B53C14]', solid: 'bg-[#EE5A28]' },
+  green: { bg: 'bg-[#E6F4EC]', text: 'text-[#1F7A50]', solid: 'bg-[#1F8A5B]' },
+  violet: { bg: 'bg-[#EFE7FF]', text: 'text-[#5B35B5]', solid: 'bg-[#6D4AD6]' },
+  blue: { bg: 'bg-[#E3ECFF]', text: 'text-[#2A4BB8]', solid: 'bg-[#3561E0]' },
+  yellow: { bg: 'bg-[#FFF3C4]', text: 'text-[#7A5A00]', solid: 'bg-[#E0A100]' },
+  dark: { bg: 'bg-[#E9E8E4]', text: 'text-[#17181C]', solid: 'bg-[#17181C]' },
+};
+const GROUP_EMOJIS = ['💬', '🚀', '🎯', '📢', '🎨', '📈', '💡', '🧠', '🔥', '🏆', '📚', '🤝'];
+
+function GroupDialog({ open, setOpen, existing, batches, onSaved }) {
+  const blank = { name: '', description: '', emoji: '💬', color: 'orange', everyone: false, batchIds: [], memberIds: [], onlyAdminsPost: false };
+  const [form, setForm] = useState(blank);
+  const [members, setMembers] = useState([]);
+  const [q, setQ] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setForm(existing ? { name: existing.name, description: existing.description || '', emoji: existing.emoji || '💬', color: existing.color || 'orange', everyone: !!existing.everyone, batchIds: existing.batchIds || [], memberIds: existing.memberIds || [], onlyAdminsPost: !!existing.onlyAdminsPost } : blank);
+    setQ('');
+    api('/community/members').then(r => setMembers(r.members || [])).catch(() => setMembers([]));
+  }, [open, existing?.id]);
+  const toggle = (key, id) => setForm(f => ({ ...f, [key]: f[key].includes(id) ? f[key].filter(x => x !== id) : [...f[key], id] }));
+  const save = async () => {
+    if (!form.name.trim()) return toast.error('Group name required');
+    if (!form.everyone && !form.batchIds.length && !form.memberIds.length) return toast.error('Choose who is in the group: everyone, batches or people');
+    setSaving(true);
+    try {
+      if (existing) await api(`/community/groups/${existing.id}`, { method: 'PATCH', body: JSON.stringify(form) });
+      else await api('/community/groups', { method: 'POST', body: JSON.stringify(form) });
+      notify(existing ? 'Group updated' : 'Group created', form.name); setOpen(false); onSaved && onSaved();
+    } catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+  const shown = members.filter(m => !q || `${m.name} ${m.batchName || ''} ${ROLE_META[m.role]?.label || ''}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>{existing ? 'Edit group' : 'Create a community group'}</DialogTitle><DialogDescription>Groups have their own feed. Pick whole batches, individual people, or the whole institute.</DialogDescription></DialogHeader>
+        <div className="space-y-4">
+          <div className="flex gap-3 items-start">
+            <div className={`w-16 h-16 rounded-2xl ${GROUP_COLORS[form.color]?.bg} flex items-center justify-center text-3xl flex-shrink-0`}>{form.emoji}</div>
+            <div className="flex-1 space-y-2"><Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Group name — e.g. Meta Ads Doubts, Batch 7 Projects" /><Input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="What is this group for? (optional)" /></div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">{GROUP_EMOJIS.map(em => <button key={em} type="button" onClick={() => setForm({ ...form, emoji: em })} className={`w-9 h-9 rounded-xl text-lg ${form.emoji === em ? 'bg-[#17181C]' : 'bg-[#F2F1EE] hover:bg-[#E9E8E4]'}`}>{em}</button>)}</div>
+          <div className="flex flex-wrap gap-2">{Object.entries(GROUP_COLORS).map(([k, c]) => <button key={k} type="button" onClick={() => setForm({ ...form, color: k })} className={`w-8 h-8 rounded-full ${c.solid} ${form.color === k ? 'ring-4 ring-offset-2 ring-[#17181C]/20' : ''}`} aria-label={k} />)}</div>
+
+          <div className="rounded-2xl bg-[#F7F6F3] p-4 space-y-3">
+            <div className="flex items-center justify-between"><div><div className="font-extrabold text-sm">Everyone in the institute</div><div className="text-xs text-[#6E6F76]">All students and staff can see this group</div></div><Switch checked={form.everyone} onCheckedChange={v => setForm({ ...form, everyone: v })} className="data-[state=checked]:bg-[#1F8A5B]" /></div>
+            <div className="flex items-center justify-between"><div><div className="font-extrabold text-sm">Only admins can post</div><div className="text-xs text-[#6E6F76]">Announcement-style group; students can still like & comment</div></div><Switch checked={form.onlyAdminsPost} onCheckedChange={v => setForm({ ...form, onlyAdminsPost: v })} className="data-[state=checked]:bg-[#1F8A5B]" /></div>
+          </div>
+
+          {!form.everyone && <>
+            <div>
+              <div className="text-xs font-extrabold tracking-[0.12em] text-[#5C5D64] mb-2">ADD WHOLE BATCHES</div>
+              <div className="flex flex-wrap gap-2">{batches.map(b => { const on = form.batchIds.includes(b.id); return <button key={b.id} type="button" onClick={() => toggle('batchIds', b.id)} className={`px-3 py-1.5 rounded-full text-xs font-extrabold border-2 transition ${on ? 'bg-[#17181C] text-white border-[#17181C]' : 'bg-white border-[#ECEBE7] hover:border-[#EE5A28]/50'}`}>{on ? '✓ ' : ''}{b.name}</button>; })}{!batches.length && <span className="text-xs text-[#84858C]">No batches</span>}</div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-2"><div className="text-xs font-extrabold tracking-[0.12em] text-[#5C5D64]">ADD PEOPLE ({form.memberIds.length})</div><div className="relative"><Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" /><Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name / batch" className="h-8 pl-8 w-52 text-xs" /></div></div>
+              <div className="max-h-56 overflow-y-auto rounded-2xl border border-[#ECEBE7] divide-y divide-[#F2F1EE]">
+                {shown.map(m => { const on = form.memberIds.includes(m.id); return (
+                  <label key={m.id} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${on ? 'bg-[#FFF8F4]' : 'hover:bg-[#F7F6F3]'}`}>
+                    <input type="checkbox" checked={on} onChange={() => toggle('memberIds', m.id)} className="w-4 h-4 accent-[#EE5A28]" />
+                    <span className="w-8 h-8 rounded-full bg-[#F2F1EE] flex items-center justify-center text-[10px] font-extrabold">{initials(m.name)}</span>
+                    <span className="flex-1 min-w-0"><span className="block text-sm font-bold truncate">{m.name}</span><span className="block text-[11px] text-[#6E6F76] truncate">{ROLE_META[m.role]?.label}{m.batchName ? ` · ${m.batchName}` : ''}</span></span>
+                  </label>
+                ); })}
+                {!shown.length && <div className="text-xs text-[#84858C] text-center py-4">No people found</div>}
+              </div>
+            </div>
+          </>}
+        </div>
+        <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={saving} onClick={save} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white">{saving ? 'Saving…' : existing ? 'Save group' : 'Create group'}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Community({ currentUser }) {
   const [posts, setPosts] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [batches, setBatches] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [canCreateGroup, setCanCreateGroup] = useState(false);
+  const [activeGroup, setActiveGroup] = useState(null);
+  const [groupDlg, setGroupDlg] = useState({ open: false, existing: null });
   const [batchFilter, setBatchFilter] = useState(currentUser?.batchId || 'all');
+  const blankPost = () => ({ title: '', body: '', type: 'discussion', tag: 'General', batchId: currentUser?.batchId || null, attachments: [] });
   const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ title: '', body: '', type: 'discussion', tag: 'General', batchId: currentUser?.batchId || null });
+  const [form, setForm] = useState(blankPost());
   const [tab, setTab] = useState('feed');
   const [openPost, setOpenPost] = useState(null);
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
+  const [posting, setPosting] = useState(false);
+  const isStaff = currentUser?.role !== 'student';
 
+  const loadGroups = async () => { try { const r = await api('/community/groups'); setGroups(r.groups || []); setCanCreateGroup(!!r.canCreate); return r.groups || []; } catch { return []; } };
+  const loadPosts = async () => {
+    try {
+      const url = activeGroup ? `/community/posts?groupId=${activeGroup.id}` : `/community/posts${batchFilter !== 'all' ? '?batchId=' + batchFilter : ''}`;
+      const p = await api(url); setPosts(p.posts || []);
+    } catch (e) { toast.error(e.message); }
+  };
   const load = async () => {
-    const url = `/community/posts${batchFilter !== 'all' ? '?batchId=' + batchFilter : ''}`;
-    const [p, l, b] = await Promise.all([api(url), api('/community/leaderboard'), api('/batches')]);
-    setPosts(p.posts); setLeaderboard(l.leaderboard); setBatches(b.batches);
+    loadPosts();
+    api('/community/leaderboard').then(l => setLeaderboard(l.leaderboard || [])).catch(() => {});
+    api('/batches').then(b => setBatches(b.batches || [])).catch(() => {});
+    loadGroups();
   };
   useEffect(() => { load(); }, [batchFilter]);
+  useEffect(() => { loadPosts(); }, [activeGroup?.id]);
 
   const loadComments = async (postId) => { const r = await api(`/community/posts/${postId}/comments`); setComments(r.comments); };
-  const submitPost = async () => { if (!form.title || !form.body) return toast.error('Title and content required'); try { await api('/community/posts', { method: 'POST', body: JSON.stringify(form) }); notify('Posted!', 'You earned XP for posting'); setAddOpen(false); setForm({ title: '', body: '', type: 'discussion', tag: 'General', batchId: currentUser?.batchId || null }); load(); } catch (e) { toast.error(e.message); } };
+  const submitPost = async () => {
+    if (!form.title.trim() && !form.body.trim()) return toast.error('Write something first');
+    setPosting(true);
+    try {
+      const body = activeGroup ? { ...form, groupId: activeGroup.id, batchId: null } : form;
+      await api('/community/posts', { method: 'POST', body: JSON.stringify(body) });
+      notify('Posted!', 'You earned XP for posting'); setAddOpen(false); setForm(blankPost()); loadPosts(); loadGroups();
+    } catch (e) { toast.error(e.message); }
+    setPosting(false);
+  };
   const like = async (id) => { try { const r = await api(`/community/posts/${id}/like`, { method: 'POST' }); setPosts(ps => ps.map(p => p.id === id ? { ...p, likesCount: r.likesCount, likes: r.liked ? [...(p.likes || []), currentUser.id] : (p.likes || []).filter(x => x !== currentUser.id) } : p)); } catch (e) { toast.error(e.message); } };
-  const comment = async () => { if (!newComment.trim()) return; try { await api(`/community/posts/${openPost.id}/comments`, { method: 'POST', body: JSON.stringify({ body: newComment }) }); setNewComment(''); loadComments(openPost.id); load(); } catch (e) { toast.error(e.message); } };
-  const delPost = async (id) => { if (!confirm('Delete post?')) return; await api(`/community/posts/${id}`, { method: 'DELETE' }); notify('Deleted'); load(); };
+  const comment = async () => { if (!newComment.trim()) return; try { await api(`/community/posts/${openPost.id}/comments`, { method: 'POST', body: JSON.stringify({ body: newComment }) }); setNewComment(''); loadComments(openPost.id); loadPosts(); } catch (e) { toast.error(e.message); } };
+  const delPost = async (id) => { if (!confirm('Delete post?')) return; try { await api(`/community/posts/${id}`, { method: 'DELETE' }); notify('Deleted'); loadPosts(); } catch (e) { toast.error(e.message); } };
+  const pinPost = async (id) => { try { await api(`/community/posts/${id}/pin`, { method: 'PATCH', body: '{}' }); loadPosts(); } catch (e) { toast.error(e.message); } };
+  const delGroup = async (g) => { if (!confirm(`Delete the group "${g.name}" and all its posts?`)) return; try { await api(`/community/groups/${g.id}`, { method: 'DELETE' }); notify('Group deleted'); setActiveGroup(null); loadGroups(); } catch (e) { toast.error(e.message); } };
+  const openGroup = (g) => { setActiveGroup(g); setTab('feed'); };
 
-  const typeIcon = { question: HelpCircle, discussion: MessageSquare, showcase: Trophy };
-  const typeColor = { question: 'text-amber-600 bg-amber-50 border-amber-200', discussion: 'text-blue-600 bg-blue-50 border-blue-200', showcase: 'text-emerald-600 bg-emerald-50 border-emerald-200' };
+  const typeIcon = { question: HelpCircle, discussion: MessageSquare, showcase: Trophy, announcement: Bell };
+  const typeColor = { question: 'text-amber-600 bg-amber-50 border-amber-200', discussion: 'text-blue-600 bg-blue-50 border-blue-200', showcase: 'text-emerald-600 bg-emerald-50 border-emerald-200', announcement: 'text-[#B53C14] bg-[#FFF0E9] border-[#FFD9C8]' };
   const rankColors = ['from-yellow-400 to-amber-500', 'from-slate-300 to-slate-500', 'from-orange-400 to-orange-600'];
+  const gc = (g) => GROUP_COLORS[g?.color] || GROUP_COLORS.orange;
+  const canPostHere = !activeGroup || !activeGroup.onlyAdminsPost || isStaff || activeGroup.canManage;
+
+  const renderPost = (p) => { const Icon = typeIcon[p.type] || MessageSquare; const liked = (p.likes || []).includes(currentUser.id); const batchName = batches.find(b => b.id === p.batchId)?.name; return (
+    <Card key={p.id} className={`rounded-3xl border-0 shadow-none hover:shadow-md transition ${p.pinned ? 'ring-2 ring-[#EE5A28]/40' : ''}`}><CardContent className="p-5">
+      <div className="flex items-start gap-3">
+        <Avatar><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(p.authorName)}</AvatarFallback></Avatar>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap"><div className="font-semibold text-sm">{p.authorName}</div><Badge className={`${ROLE_META[p.authorRole]?.chip} border-0 text-[10px]`}>{ROLE_META[p.authorRole]?.label}</Badge>{batchName && <Badge variant="outline" className="text-[10px]">📁 {batchName}</Badge>}{p.pinned && <Badge className="bg-[#EE5A28] text-white border-0 text-[10px]"><Pin className="w-3 h-3 mr-0.5" />Pinned</Badge>}<div className="text-xs text-slate-400 ml-auto">{new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</div></div>
+          <div className="mt-2">
+            <div className="flex items-center gap-2 mb-2"><div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${typeColor[p.type] || typeColor.discussion}`}><Icon className="w-3 h-3" />{p.type}</div>{p.tag && <Badge variant="outline" className="text-[10px]">{p.tag}</Badge>}</div>
+            {p.title && <div className="font-bold text-lg">{p.title}</div>}
+            {p.body && <div className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{p.body}</div>}
+            {p.attachments?.length > 0 && <div className="mt-3"><AttachmentList files={p.attachments} /></div>}
+          </div>
+          <div className="mt-4 flex items-center gap-3 text-sm">
+            <button onClick={() => like(p.id)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full ${liked ? 'bg-orange-100 text-orange-700' : 'hover:bg-slate-100 text-slate-600'}`}><Heart className={`w-4 h-4 ${liked ? 'fill-orange-500 text-orange-500' : ''}`} />{p.likesCount || 0}</button>
+            <button onClick={() => { setOpenPost(p); loadComments(p.id); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-slate-100 text-slate-600"><MessageCircle className="w-4 h-4" />{p.commentsCount || 0}</button>
+            <div className="ml-auto flex items-center gap-1">
+              {activeGroup?.canManage && <button onClick={() => pinPost(p.id)} title={p.pinned ? 'Unpin' : 'Pin to top'} className="text-slate-500 hover:bg-slate-100 p-1.5 rounded-full"><Pin className="w-4 h-4" /></button>}
+              {(p.authorId === currentUser.id || currentUser.role === 'super_admin' || activeGroup?.canManage) && <button onClick={() => delPost(p.id)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-full"><Trash2 className="w-4 h-4" /></button>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </CardContent></Card>
+  ); };
+
+  const renderGroupsRail = () => (
+    <Card className="rounded-3xl border-0 shadow-none">
+      <CardHeader className="pb-2 flex-row items-center justify-between space-y-0"><CardTitle className="flex items-center gap-2 text-base"><UsersRound className="w-5 h-5 text-[#EE5A28]" /> Groups</CardTitle>{canCreateGroup && <button onClick={() => setGroupDlg({ open: true, existing: null })} className="text-xs font-extrabold text-[#EE5A28] flex items-center gap-1"><Plus className="w-3.5 h-3.5" />New</button>}</CardHeader>
+      <CardContent className="space-y-1.5">
+        <button onClick={() => setActiveGroup(null)} className={`w-full flex items-center gap-3 p-2 rounded-xl text-left ${!activeGroup ? 'bg-[#17181C] text-white' : 'hover:bg-slate-50'}`}><span className="w-9 h-9 rounded-xl bg-[#F2F1EE] text-[#17181C] flex items-center justify-center"><Globe className="w-4 h-4" /></span><span className="font-bold text-sm">Main feed</span></button>
+        {groups.map(g => (
+          <button key={g.id} onClick={() => openGroup(g)} className={`w-full flex items-center gap-3 p-2 rounded-xl text-left ${activeGroup?.id === g.id ? 'bg-[#17181C] text-white' : 'hover:bg-slate-50'}`}>
+            <span className={`w-9 h-9 rounded-xl ${gc(g).bg} flex items-center justify-center text-lg flex-shrink-0`}>{g.emoji || '💬'}</span>
+            <span className="flex-1 min-w-0"><span className="block font-bold text-sm truncate">{g.name}</span><span className={`block text-[11px] truncate ${activeGroup?.id === g.id ? 'text-white/60' : 'text-slate-500'}`}>{g.postsCount || 0} posts{g.everyone ? ' · everyone' : g.membersCount ? ` · ${g.membersCount} members` : ''}</span></span>
+          </button>
+        ))}
+        {!groups.length && <div className="text-xs text-slate-400 text-center py-3">{canCreateGroup ? 'No groups yet — create the first one' : 'You are not in any group yet'}</div>}
+      </CardContent>
+    </Card>
+  );
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">Community</h1><p className="text-slate-500">Discuss · Share · Learn · Earn XP</p></div>
         <div className="flex gap-2 items-center flex-wrap">
-          <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent>
+          {tab === 'feed' && !activeGroup && <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="all">🌐 Global Community</SelectItem>
             <SelectItem value="global">📢 Global Only</SelectItem>
             {batches.map(b => <SelectItem key={b.id} value={b.id}>📁 {b.name}</SelectItem>)}
-          </SelectContent></Select>
-          <div className="flex bg-white rounded-full p-1">{[{k:'feed',I:MessageSquare,L:'Feed'},{k:'leaderboard',I:Trophy,L:'Leaderboard'}].map(v => (<button key={v.k} onClick={() => setTab(v.k)} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold ${tab === v.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
-          <Button onClick={() => setAddOpen(true)} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Post</Button>
+          </SelectContent></Select>}
+          <div className="flex bg-white rounded-full p-1">{[{k:'feed',I:MessageSquare,L:'Feed'},{k:'groups',I:UsersRound,L:'Groups'},{k:'leaderboard',I:Trophy,L:'Leaderboard'}].map(v => (<button key={v.k} onClick={() => setTab(v.k)} className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold ${tab === v.k ? 'bg-[#17181C] text-white' : 'text-slate-500 hover:text-[#17181C]'}`}><v.I className="w-3.5 h-3.5" /> {v.L}</button>))}</div>
+          {tab === 'groups' && canCreateGroup && <Button onClick={() => setGroupDlg({ open: true, existing: null })} variant="outline" className="rounded-full"><UsersRound className="w-4 h-4 mr-1" /> New Group</Button>}
+          {tab === 'feed' && canPostHere && <Button onClick={() => { setForm(blankPost()); setAddOpen(true); }} className="rounded-full bg-orange-500 hover:bg-orange-600 text-white"><Plus className="w-4 h-4 mr-1" /> New Post</Button>}
         </div>
       </div>
 
       {tab === 'feed' && (
         <div className="grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-4">
-            {posts.map(p => { const Icon = typeIcon[p.type] || MessageSquare; const liked = (p.likes || []).includes(currentUser.id); const batchName = batches.find(b => b.id === p.batchId)?.name; return (
-              <Card key={p.id} className="rounded-3xl border-0 shadow-none hover:shadow-md transition"><CardContent className="p-5">
-                <div className="flex items-start gap-3">
-                  <Avatar><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(p.authorName)}</AvatarFallback></Avatar>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 flex-wrap"><div className="font-semibold text-sm">{p.authorName}</div><Badge className={`${ROLE_META[p.authorRole]?.chip} border-0 text-[10px]`}>{ROLE_META[p.authorRole]?.label}</Badge>{batchName && <Badge variant="outline" className="text-[10px]">📁 {batchName}</Badge>}<div className="text-xs text-slate-400 ml-auto">{new Date(p.createdAt).toLocaleDateString()}</div></div>
-                    <div className="mt-2">
-                      <div className="flex items-center gap-2 mb-2"><div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${typeColor[p.type]}`}><Icon className="w-3 h-3" />{p.type}</div><Badge variant="outline" className="text-[10px]">{p.tag}</Badge></div>
-                      <div className="font-bold text-lg">{p.title}</div>
-                      <div className="text-sm text-slate-600 mt-1 whitespace-pre-wrap">{p.body}</div>
-                    </div>
-                    <div className="mt-4 flex items-center gap-3 text-sm">
-                      <button onClick={() => like(p.id)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full ${liked ? 'bg-orange-100 text-orange-700' : 'hover:bg-slate-100 text-slate-600'}`}><Heart className={`w-4 h-4 ${liked ? 'fill-orange-500 text-orange-500' : ''}`} />{p.likesCount || 0}</button>
-                      <button onClick={() => { setOpenPost(p); loadComments(p.id); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-slate-100 text-slate-600"><MessageCircle className="w-4 h-4" />{p.commentsCount || 0}</button>
-                      {(p.authorId === currentUser.id || currentUser.role === 'super_admin') && <button onClick={() => delPost(p.id)} className="ml-auto text-red-500 hover:bg-red-50 p-1.5 rounded-full"><Trash2 className="w-4 h-4" /></button>}
+            {activeGroup && (
+              <div className={`rounded-[28px] ${gc(activeGroup).bg} p-5 md:p-6`}>
+                <div className="flex items-start gap-4 flex-wrap">
+                  <span className="w-16 h-16 rounded-2xl bg-white flex items-center justify-center text-3xl flex-shrink-0">{activeGroup.emoji || '💬'}</span>
+                  <div className="flex-1 min-w-[200px]">
+                    <button onClick={() => setActiveGroup(null)} className={`text-xs font-extrabold ${gc(activeGroup).text} flex items-center gap-1 mb-1`}><ArrowLeft className="w-3.5 h-3.5" /> Main feed</button>
+                    <div className="text-2xl font-extrabold tracking-tight">{activeGroup.name}</div>
+                    {activeGroup.description && <div className="text-sm text-[#3B3D45] mt-1">{activeGroup.description}</div>}
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-extrabold">
+                      <span className="rounded-full bg-white px-2.5 py-1">{activeGroup.everyone ? 'Everyone' : `${activeGroup.membersCount || 0} members`}</span>
+                      {(activeGroup.batchIds || []).map(id => batches.find(b => b.id === id)?.name).filter(Boolean).map(n => <span key={n} className="rounded-full bg-white px-2.5 py-1">📁 {n}</span>)}
+                      {activeGroup.onlyAdminsPost && <span className="rounded-full bg-white px-2.5 py-1">📢 Admins post</span>}
+                      <span className="rounded-full bg-white/60 px-2.5 py-1">by {activeGroup.createdByName}</span>
                     </div>
                   </div>
+                  {activeGroup.canManage && <div className="flex gap-1.5"><Button size="sm" variant="outline" className="bg-white" onClick={() => setGroupDlg({ open: true, existing: activeGroup })}><Pencil className="w-3.5 h-3.5 mr-1" />Edit</Button><Button size="sm" variant="outline" className="bg-white text-red-600" onClick={() => delGroup(activeGroup)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}
                 </div>
-              </CardContent></Card>
-            );})}
+              </div>
+            )}
+            {canPostHere && (
+              <button onClick={() => { setForm(blankPost()); setAddOpen(true); }} className="w-full flex items-center gap-3 rounded-3xl bg-white p-4 text-left hover:ring-2 hover:ring-[#EE5A28]/30 transition">
+                <Avatar><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs font-bold">{initials(currentUser.name)}</AvatarFallback></Avatar>
+                <span className="flex-1 text-sm text-[#84858C] font-semibold">{activeGroup ? `Post in ${activeGroup.name}…` : 'Share a doubt, idea or your work…'}</span>
+                <span className="flex items-center gap-1 text-xs font-extrabold text-[#5C5D64]"><ImageIcon className="w-4 h-4" /><Paperclip className="w-4 h-4" /></span>
+              </button>
+            )}
+            {posts.map(p => renderPost(p))}
             {!posts.length && <div className="text-center text-slate-400 py-10">No posts yet. Be the first!</div>}
           </div>
-          <Card className="rounded-3xl border-0 shadow-none h-fit sticky top-4">
-            <CardHeader><CardTitle className="flex items-center gap-2"><Trophy className="w-5 h-5 text-amber-500" /> Top Learners</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {leaderboard.slice(0, 5).map((u, i) => (<div key={u.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50"><div className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i + 1}</div><Avatar className="w-8 h-8"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-medium text-sm truncate">{u.name}</div></div><div className="font-bold text-orange-600 text-sm flex items-center gap-1"><Flame className="w-3 h-3" />{u.xp || 0}</div></div>))}
-              {!leaderboard.length && <div className="text-center text-slate-400 py-6 text-sm">No students yet</div>}
-            </CardContent>
-          </Card>
+          <div className="space-y-4 h-fit lg:sticky lg:top-4">
+            {renderGroupsRail()}
+            <Card className="rounded-3xl border-0 shadow-none">
+              <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Trophy className="w-5 h-5 text-amber-500" /> Top Learners</CardTitle></CardHeader>
+              <CardContent className="space-y-2">
+                {leaderboard.slice(0, 5).map((u, i) => (<div key={u.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-slate-50"><div className={`w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-xs ${i < 3 ? `bg-gradient-to-br ${rankColors[i]}` : 'bg-slate-300'}`}>{i + 1}</div><Avatar className="w-8 h-8"><AvatarFallback className="bg-[#FFE7DB] text-[#B53C14] text-xs">{initials(u.name)}</AvatarFallback></Avatar><div className="flex-1 min-w-0"><div className="font-medium text-sm truncate">{u.name}</div></div><div className="font-bold text-orange-600 text-sm flex items-center gap-1"><Flame className="w-3 h-3" />{u.xp || 0}</div></div>))}
+                {!leaderboard.length && <div className="text-center text-slate-400 py-6 text-sm">No students yet</div>}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {tab === 'groups' && (
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {groups.map(g => (
+            <button key={g.id} onClick={() => openGroup(g)} className="text-left rounded-[26px] bg-white p-5 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(23,24,28,0.35)] transition flex flex-col gap-3">
+              <div className="flex items-center justify-between"><span className={`w-14 h-14 rounded-2xl ${gc(g).bg} flex items-center justify-center text-2xl`}>{g.emoji || '💬'}</span>{g.onlyAdminsPost && <span className="text-[10px] font-extrabold rounded-full bg-[#FFF0E9] text-[#B53C14] px-2.5 py-1">ANNOUNCEMENTS</span>}</div>
+              <div><div className="font-extrabold text-lg tracking-tight">{g.name}</div>{g.description && <div className="text-sm text-[#5C5D64] line-clamp-2 mt-0.5">{g.description}</div>}</div>
+              <div className="mt-auto pt-3 border-t border-[#F2F1EE] flex items-center gap-3 text-[11px] font-bold text-[#5C5D64]"><span className="flex items-center gap-1"><UsersRound className="w-3.5 h-3.5" />{g.everyone ? 'Everyone' : `${g.membersCount || 0} members`}</span><span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" />{g.postsCount || 0} posts</span><span className="ml-auto truncate">by {g.createdByName}</span></div>
+            </button>
+          ))}
+          {canCreateGroup && (
+            <button onClick={() => setGroupDlg({ open: true, existing: null })} className="rounded-[26px] border-2 border-dashed border-[#E4E2DC] p-5 flex flex-col items-center justify-center gap-2 text-[#5C5D64] hover:border-[#EE5A28] hover:text-[#EE5A28] transition min-h-[180px]">
+              <span className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center"><Plus className="w-6 h-6" /></span><span className="font-extrabold">Create a group</span><span className="text-xs text-center">Batch projects, doubt-solving, announcements…</span>
+            </button>
+          )}
+          {!groups.length && !canCreateGroup && <div className="sm:col-span-2 xl:col-span-3 text-center text-slate-400 py-12 rounded-[26px] bg-white">You are not in any group yet</div>}
         </div>
       )}
 
@@ -3606,22 +4359,26 @@ function Community({ currentUser }) {
       )}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="max-w-xl"><DialogHeader><DialogTitle>New Post</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-xl max-h-[92vh] overflow-y-auto"><DialogHeader><DialogTitle>{activeGroup ? `Post in ${activeGroup.emoji || ''} ${activeGroup.name}` : 'New Post'}</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <Field label="Post to" full><Select value={form.batchId || 'global'} onValueChange={v => setForm({...form, batchId: v === 'global' ? null : v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="global">🌐 Global Community</SelectItem>{batches.map(b => <SelectItem key={b.id} value={b.id}>📁 {b.name}</SelectItem>)}</SelectContent></Select></Field>
-            <Field label="Type" full><RadioGroup value={form.type} onValueChange={v => setForm({...form, type: v})} className="flex gap-3 pt-1">{[['discussion','Discussion'],['question','Question / Doubt'],['showcase','Showcase']].map(([v,l]) => <label key={v} className={`flex items-center gap-2 cursor-pointer border rounded-full px-3 py-1.5 ${form.type === v ? 'border-orange-500 bg-orange-50' : ''}`}><RadioGroupItem value={v} /><span className="text-sm">{l}</span></label>)}</RadioGroup></Field>
+            {!activeGroup && <Field label="Post to" full><Select value={form.batchId || 'global'} onValueChange={v => setForm({...form, batchId: v === 'global' ? null : v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="global">🌐 Global Community</SelectItem>{(isStaff ? batches : batches.filter(b => b.id === currentUser?.batchId)).map(b => <SelectItem key={b.id} value={b.id}>📁 {b.name}</SelectItem>)}{!isStaff && currentUser?.batchId && !batches.length && <SelectItem value={currentUser.batchId}>📁 {currentUser.batchName || 'My batch'}</SelectItem>}</SelectContent></Select></Field>}
+            <Field label="Type" full><RadioGroup value={form.type} onValueChange={v => setForm({...form, type: v})} className="flex gap-2 pt-1 flex-wrap">{[['discussion','Discussion'],['question','Question / Doubt'],['showcase','Showcase'], ...(isStaff ? [['announcement','Announcement']] : [])].map(([v,l]) => <label key={v} className={`flex items-center gap-2 cursor-pointer border rounded-full px-3 py-1.5 ${form.type === v ? 'border-orange-500 bg-orange-50' : ''}`}><RadioGroupItem value={v} /><span className="text-sm">{l}</span></label>)}</RadioGroup></Field>
             <Field label="Tag" full><Select value={form.tag} onValueChange={v => setForm({...form, tag: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{['General','Digital Marketing','Graphics Design','AI Tools','Freelancing','Career','Portfolio'].map(t => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent></Select></Field>
-            <Field label="Title *" full><Input value={form.title} onChange={e => setForm({...form, title: e.target.value})} /></Field>
-            <Field label="Details *" full><Textarea rows={5} value={form.body} onChange={e => setForm({...form, body: e.target.value})} /></Field>
+            <Field label="Title" full><Input value={form.title} onChange={e => setForm({...form, title: e.target.value})} /></Field>
+            <Field label="Details" full><Textarea rows={5} value={form.body} onChange={e => setForm({...form, body: e.target.value})} /></Field>
+            <Field label="Photos & files" full><FilePicker value={form.attachments} onChange={v => setForm(f => ({ ...f, attachments: v }))} purpose="community" /></Field>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button onClick={submitPost} className="bg-orange-500 hover:bg-orange-600 text-white">Post & Earn XP</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button><Button disabled={posting} onClick={submitPost} className="bg-orange-500 hover:bg-orange-600 text-white">{posting ? 'Posting…' : 'Post & Earn XP'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
+      <GroupDialog open={groupDlg.open} setOpen={(o) => setGroupDlg(d => ({ ...d, open: o }))} existing={groupDlg.existing} batches={batches} onSaved={async () => { const gs = await loadGroups(); if (activeGroup) setActiveGroup(gs.find(g => g.id === activeGroup.id) || null); }} />
+
       <Dialog open={!!openPost} onOpenChange={(o) => !o && setOpenPost(null)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">{openPost && (<>
-          <DialogHeader><DialogTitle>{openPost.title}</DialogTitle><DialogDescription>By {openPost.authorName}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{openPost.title || 'Post'}</DialogTitle><DialogDescription>By {openPost.authorName}</DialogDescription></DialogHeader>
           <div className="whitespace-pre-wrap text-sm">{openPost.body}</div>
+          {openPost.attachments?.length > 0 && <AttachmentList files={openPost.attachments} />}
           <div className="border-t pt-4"><div className="text-xs font-bold text-slate-500 uppercase mb-2">Comments ({comments.length})</div>
             <div className="space-y-3 max-h-64 overflow-y-auto">{comments.map(c => (<div key={c.id} className="flex gap-2"><Avatar className="w-8 h-8"><AvatarFallback className="bg-slate-500 text-white text-[10px]">{initials(c.authorName)}</AvatarFallback></Avatar><div className="flex-1 bg-slate-50 rounded-xl p-2.5"><div className="flex items-center gap-2"><div className="font-semibold text-xs">{c.authorName}</div><Badge className={`${ROLE_META[c.authorRole]?.chip} border-0 text-[9px]`}>{ROLE_META[c.authorRole]?.label}</Badge></div><div className="text-sm mt-1">{c.body}</div></div></div>))}{!comments.length && <div className="text-center text-slate-400 py-4 text-sm">No comments yet</div>}</div>
             <div className="flex gap-2 mt-3"><Input placeholder="Add comment..." value={newComment} onChange={e => setNewComment(e.target.value)} onKeyDown={e => e.key === 'Enter' && comment()} /><Button onClick={comment} className="bg-orange-500 hover:bg-orange-600 text-white"><Send className="w-4 h-4" /></Button></div>
@@ -4043,7 +4800,7 @@ function App() {
             {active === 'dashboard' && <Dashboard user={user} goTo={setActive} />}
             {active === 'admissions' && <Admissions currentUser={user} />}
             {active === 'students' && <Students currentUser={user} />}
-            {active === 'fees' && (can(user, 'finance.view') ? <Fees currentUser={user} /> : <MyFees />)}
+            {active === 'fees' && (can(user, 'finance.view') || can(user, 'finance.collect') ? <Fees currentUser={user} /> : <MyFees />)}
             {active === 'payments' && <PaymentHistory currentUser={user} />}
             {active === 'faculty' && <Faculty currentUser={user} />}
             {active === 'batches' && <Batches currentUser={user} />}
