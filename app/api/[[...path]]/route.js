@@ -1749,6 +1749,37 @@ export async function DELETE(request, { params }) {
       if (p[1] === 'modules' && p[2]) { await db.collection('modules').deleteOne({ id: p[2] }); await db.collection('lessons').deleteMany({ moduleId: p[2] }); return ok({ success: true }); }
       if (p[1] === 'lessons' && p[2]) { await db.collection('lessons').deleteOne({ id: p[2] }); return ok({ success: true }); }
     }
+    // FILES: Super Admin cleanup of unused uploads (not attached to anything for 24h, or test uploads)
+    if (p[0] === 'files' && p[1] === 'cleanup') {
+      if (!ctx.isSuper) return forbidden();
+      const cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const all = await db.collection('uploads.files').find({}).toArray();
+      let removed = 0;
+      for (const f of all) {
+        const fid = String(f._id);
+        const used = await db.collection('assignments').countDocuments({ 'attachments.id': fid })
+          || await db.collection('submissions').countDocuments({ 'files.id': fid })
+          || await db.collection('posts').countDocuments({ 'attachments.id': fid });
+        if (used) continue;
+        if (f.metadata?.purpose === 'test' || String(f.metadata?.uploadedAt || f.uploadDate?.toISOString?.() || '') < cutoff) {
+          await bucket(db).delete(f._id).catch(() => {}); removed++;
+        }
+      }
+      return ok({ removed });
+    }
+    // FILES: delete one unused upload (uploader or Super Admin)
+    if (p[0] === 'files' && p[1]) {
+      if (!ObjectId.isValid(p[1])) return err('File not found', 404);
+      const f = await db.collection('uploads.files').findOne({ _id: new ObjectId(p[1]) });
+      if (!f) return ok({ success: true });
+      if (!ctx.isSuper && f.metadata?.uploadedBy !== ctx.me.id) return forbidden();
+      const used = await db.collection('assignments').countDocuments({ 'attachments.id': p[1] })
+        || await db.collection('submissions').countDocuments({ 'files.id': p[1] })
+        || await db.collection('posts').countDocuments({ 'attachments.id': p[1] });
+      if (used) return err('This file is still attached to an assignment, submission or post');
+      await bucket(db).delete(f._id);
+      return ok({ success: true });
+    }
     if (p[0] === 'community' && p[1] === 'groups' && p[2]) {
       const g = await db.collection('groups').findOne({ id: p[2] });
       if (!g) return ok({ success: true });

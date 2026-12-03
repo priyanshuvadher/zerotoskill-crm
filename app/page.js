@@ -730,7 +730,7 @@ const INSIGHT_PALETTE = ['#EE5A28', '#17181C', '#1F8A5B', '#6D4AD6', '#E0A100', 
 
 function TrendChart({ data }) {
   const [hover, setHover] = useState(null);
-  const W = 640, H = 220, P = { l: 8, r: 8, t: 24, b: 28 };
+  const W = 640, H = 300, P = { l: 8, r: 8, t: 24, b: 28 };
   const max = Math.max(1, ...data.map(d => d.amount));
   const maxAdm = Math.max(1, ...data.map(d => d.admissions));
   const x = (i) => P.l + (i * (W - P.l - P.r)) / Math.max(1, data.length - 1);
@@ -778,7 +778,7 @@ function AdminInsights({ data, showFinance, goTo }) {
   if (!data) return null;
   const bf = data.batchFinance || { rows: [], totals: {} };
   const T = bf.totals || {};
-  const collectedPct = T.total > 0 ? Math.round((T.paid / T.total) * 100) : 0;
+  const collectedPct = T.total > 0 ? Math.floor((T.paid / T.total) * 100) : 0;
   const modes = Object.entries(data.byMode || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const modeTotal = modes.reduce((a, [, v]) => a + v, 0) || 1;
   const modeLabel = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank', card: 'Card', cheque: 'Cheque' };
@@ -793,7 +793,8 @@ function AdminInsights({ data, showFinance, goTo }) {
   const growth = lastMonth > 0 ? Math.round(((thisMonth - lastMonth) / lastMonth) * 100) : null;
   const topBatches = (bf.rows || []).filter(r => r.total > 0).slice(0, 6);
   const bMax = Math.max(1, ...topBatches.map(r => r.total));
-  const card = 'rounded-[28px] bg-white p-5 md:p-6';
+  const box = 'rounded-[28px] p-5 md:p-6';
+  const card = `${box} bg-white`;
   const head = (eyebrow, title, action) => (<div className="flex items-start justify-between gap-3 mb-4"><div><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#84858C]">{eyebrow}</div><div className="text-[17px] font-extrabold tracking-tight mt-0.5">{title}</div></div>{action}</div>);
 
   return (
@@ -805,7 +806,7 @@ function AdminInsights({ data, showFinance, goTo }) {
             <TrendChart data={data.monthly || []} />
             <div className="mt-2 flex items-center gap-4 text-[11px] font-bold text-[#6E6F76]"><span className="flex items-center gap-1.5"><span className="w-3 h-1 rounded-full bg-[#EE5A28]" />Fees collected</span><span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#17181C]/20" />New admissions</span><span className="ml-auto">Tap a month for details</span></div>
           </div>
-          <div className={`${card} lg:col-span-2 bg-[#17181C] text-white relative overflow-hidden`}>
+          <div className={`${box} lg:col-span-2 bg-[#17181C] text-white relative overflow-hidden`}>
             <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-20 blur-[50px] -right-16 -top-16" />
             <div className="relative text-[11px] font-extrabold tracking-[0.18em] text-[#A9AAB1]">FEE HEALTH</div>
             <div className="relative mt-4 flex items-center gap-5 flex-wrap">
@@ -835,7 +836,7 @@ function AdminInsights({ data, showFinance, goTo }) {
             {head('BATCH-WISE FINANCE', 'Paid vs pending by batch', <button onClick={() => goTo('fees')} className="text-xs font-extrabold text-[#EE5A28]">Full report →</button>)}
             {topBatches.length === 0 ? <div className="text-sm text-[#6E6F76] py-8 text-center">No fee plans yet</div> : (
               <div className="space-y-3.5">
-                {topBatches.map(r => { const pct = r.total ? Math.round((r.paid / r.total) * 100) : 0; return (
+                {topBatches.map(r => { const pct = r.total ? Math.floor((r.paid / r.total) * 100) : 0; return (
                   <div key={r.batchId || 'none'}>
                     <div className="flex items-center justify-between gap-2 text-sm"><span className="font-extrabold truncate">{r.name}</span><span className="text-xs font-extrabold text-[#5C5D64] flex-shrink-0">{shortINRv(r.paid)} / {shortINRv(r.total)} · <span className={pct >= 75 ? 'text-[#1F7A50]' : pct >= 40 ? 'text-[#7A5A00]' : 'text-[#B42318]'}>{pct}%</span></span></div>
                     <div className="mt-1.5 h-3 rounded-full bg-[#F2F1EE] overflow-hidden" style={{ width: `${Math.max(25, (r.total / bMax) * 100)}%` }}><div className="h-full flex"><div className="h-full bg-[#1F8A5B]" style={{ width: `${pct}%` }} /><div className="h-full bg-[#F4B4A6]" style={{ width: `${100 - pct}%` }} /></div></div>
@@ -879,8 +880,8 @@ function AdminInsights({ data, showFinance, goTo }) {
         <div className={card}>
           {head('ACADEMICS', 'Assignments & grading', <button onClick={() => goTo('assignments')} className="text-xs font-extrabold text-[#EE5A28]">Open →</button>)}
           <div className="flex items-center gap-5">
-            <RingStat pct={gradedPct} color="#6D4AD6" size={120} stroke={13}><div className="text-2xl font-extrabold">{gradedPct}%</div><div className="text-[10px] font-bold text-[#6E6F76]">graded</div></RingStat>
-            <div className="space-y-2 text-sm">
+            <RingStat pct={gradedPct} color="#6D4AD6" size={96} stroke={11}><div className="text-2xl font-extrabold">{gradedPct}%</div><div className="text-[10px] font-bold text-[#6E6F76]">graded</div></RingStat>
+            <div className="space-y-1.5 text-sm min-w-0">
               <div><span className="text-2xl font-extrabold">{ac.assignments || 0}</span> <span className="font-bold text-[#6E6F76]">assignments</span></div>
               <div><span className="text-2xl font-extrabold">{ac.submissions || 0}</span> <span className="font-bold text-[#6E6F76]">submissions</span></div>
               <div><span className="text-2xl font-extrabold">{(ac.submissions || 0) - (ac.graded || 0)}</span> <span className="font-bold text-[#6E6F76]">to grade</span></div>
@@ -2159,7 +2160,7 @@ function BatchFinancePanel({ data, onOpen }) {
   if (!rows.length) return null;
   const sorted = [...rows].sort((a, b) => sort === 'name' ? String(a.name).localeCompare(String(b.name)) : (b[sort] || 0) - (a[sort] || 0));
   const max = Math.max(1, ...rows.map(r => r.total));
-  const pctAll = t.total > 0 ? Math.round((t.paid / t.total) * 100) : 0;
+  const pctAll = t.total > 0 ? Math.floor((t.paid / t.total) * 100) : 0;
   const shortINR = (n) => n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : formatINR(n);
   return (
     <div className="rounded-[28px] bg-white p-5 md:p-6 space-y-5">
@@ -2178,7 +2179,7 @@ function BatchFinancePanel({ data, onOpen }) {
       </div>
 
       <div className="space-y-3">
-        {sorted.map(r => { const pct = r.total > 0 ? Math.round((r.paid / r.total) * 100) : 0; return (
+        {sorted.map(r => { const pct = r.total > 0 ? Math.floor((r.paid / r.total) * 100) : 0; return (
           <button key={r.batchId || 'none'} onClick={() => onOpen(r.batchId)} className="w-full text-left group">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="min-w-0 flex items-center gap-2"><span className="font-extrabold truncate group-hover:text-[#EE5A28]">{r.name}</span><span className="text-[11px] font-bold text-[#84858C] truncate">{r.course}{r.facultyName ? ` · ${r.facultyName}` : ''}</span></div>
