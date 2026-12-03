@@ -801,10 +801,17 @@ function AdminInsights({ data, showFinance, goTo }) {
     <div className="space-y-5">
       {showFinance && (
         <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-          <div className={`${card} lg:col-span-3`}>
+          <div className={`${card} lg:col-span-3 flex flex-col`}>
             {head('COLLECTIONS · LAST 12 MONTHS', 'Money coming in', <div className="text-right"><div className="text-2xl font-extrabold tracking-tight">{formatINR(thisMonth)}</div><div className={`text-xs font-extrabold ${growth === null ? 'text-[#84858C]' : growth >= 0 ? 'text-[#1F7A50]' : 'text-[#B42318]'}`}>{growth === null ? 'this month' : `${growth >= 0 ? '▲' : '▼'} ${Math.abs(growth)}% vs last month`}</div></div>)}
             <TrendChart data={data.monthly || []} />
             <div className="mt-2 flex items-center gap-4 text-[11px] font-bold text-[#6E6F76]"><span className="flex items-center gap-1.5"><span className="w-3 h-1 rounded-full bg-[#EE5A28]" />Fees collected</span><span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#17181C]/20" />New admissions</span><span className="ml-auto">Tap a month for details</span></div>
+            {(() => { const m = data.monthly || []; const sum = m.reduce((a, x) => a + x.amount, 0); const active = m.filter(x => x.amount > 0); const best = m.reduce((a, x) => x.amount > (a?.amount || 0) ? x : a, null); const adm = m.reduce((a, x) => a + x.admissions, 0); return (
+              <div className="mt-auto pt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[['12-MONTH TOTAL', formatINR(sum)], ['AVG / ACTIVE MONTH', formatINR(active.length ? sum / active.length : 0)], ['BEST MONTH', best ? `${best.label} · ${shortINRv(best.amount)}` : '—'], ['ADMISSIONS (12M)', adm]].map(([k, v]) => (
+                  <div key={k} className="rounded-2xl bg-[#F7F6F3] px-3.5 py-3"><div className="text-[10px] font-extrabold tracking-[0.12em] text-[#84858C]">{k}</div><div className="text-[15px] font-extrabold mt-0.5 truncate">{v}</div></div>
+                ))}
+              </div>
+            ); })()}
           </div>
           <div className={`${box} lg:col-span-2 bg-[#17181C] text-white relative overflow-hidden`}>
             <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-20 blur-[50px] -right-16 -top-16" />
