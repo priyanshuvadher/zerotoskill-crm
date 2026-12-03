@@ -806,8 +806,8 @@ function AdminInsights({ data, showFinance, goTo }) {
             <TrendChart data={data.monthly || []} />
             <div className="mt-2 flex items-center gap-4 text-[11px] font-bold text-[#6E6F76]"><span className="flex items-center gap-1.5"><span className="w-3 h-1 rounded-full bg-[#EE5A28]" />Fees collected</span><span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-[#17181C]/20" />New admissions</span><span className="ml-auto">Tap a month for details</span></div>
             {(() => { const m = data.monthly || []; const sum = m.reduce((a, x) => a + x.amount, 0); const active = m.filter(x => x.amount > 0); const best = m.reduce((a, x) => x.amount > (a?.amount || 0) ? x : a, null); const adm = m.reduce((a, x) => a + x.admissions, 0); return (
-              <div className="mt-auto pt-5 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                {[['12-MONTH TOTAL', formatINR(sum)], ['AVG / ACTIVE MONTH', formatINR(active.length ? sum / active.length : 0)], ['BEST MONTH', best ? `${best.label} · ${shortINRv(best.amount)}` : '—'], ['ADMISSIONS (12M)', adm]].map(([k, v]) => (
+              <div className="mt-auto pt-5 grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+                {[['12-MONTH TOTAL', shortINRv(sum)], ['AVG / MONTH', shortINRv(active.length ? sum / active.length : 0)], ['BEST MONTH', best ? `${best.label} · ${shortINRv(best.amount)}` : '—'], ['ADMISSIONS', adm]].map(([k, v]) => (
                   <div key={k} className="rounded-2xl bg-[#F7F6F3] px-3.5 py-3"><div className="text-[10px] font-extrabold tracking-[0.12em] text-[#84858C]">{k}</div><div className="text-[15px] font-extrabold mt-0.5 truncate">{v}</div></div>
                 ))}
               </div>
