@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
 import { renderCertificate } from '@/lib/certificate/render';
+import { notify, getVapid, studentsOfBatches, studentsOfCourse, allUsers, staffOfBatch, groupAudience, feeReminders, assignmentReminders } from '@/lib/notifications';
 import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
 const ok = (data, status = 200) => NextResponse.json(data, { status });
@@ -76,6 +77,11 @@ async function certStatus(db, student) {
   };
 }
 const certFileName = (name) => `Zero_To_Skill_Certificate_${String(name || 'Student').trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_A4.pdf`;
+
+const inr = (n) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
+const short = (t, n = 90) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// Never let a notification problem break the real action
+const safeNotify = async (fn) => { try { await fn(); } catch (e) { console.error('notify error', e); } };
 
 // ---------------- PERMISSIONS ----------------
 const forbidden = () => err('Forbidden — you do not have permission for this', 403);
@@ -288,6 +294,20 @@ export async function GET(request, { params }) {
     if (route === 'seed/reset') {
       if (!ctx.isSuper) return forbidden();
       return ok(await seedDemoData(true));
+    }
+
+    // NOTIFICATIONS (bell)
+    if (route === 'notifications') {
+      if (ctx.me.role === 'student') { await safeNotify(() => feeReminders(db, ctx.me)); await safeNotify(() => assignmentReminders(db, ctx.me)); }
+      const limit = Math.min(100, Number(new URL(request.url).searchParams.get('limit')) || 40);
+      const items = await db.collection('notifications').find({ userId: ctx.me.id }, { projection: { _id: 0, key: 0 } }).sort({ createdAt: -1 }).limit(limit).toArray();
+      const unread = await db.collection('notifications').countDocuments({ userId: ctx.me.id, read: false });
+      return ok({ items, unread });
+    }
+    if (route === 'push/key') {
+      const v = await getVapid(db);
+      const subscribed = await db.collection('pushSubs').countDocuments({ userId: ctx.me.id });
+      return ok({ publicKey: v.publicKey, subscribed });
     }
 
     if (route === 'auth/me') {
@@ -896,6 +916,32 @@ export async function POST(request, { params }) {
     if (!ctx) return err('Unauthorized', 401);
     const { can } = ctx;
 
+    // NOTIFICATIONS: mark read ({ ids: [...] } or { all: true })
+    if (route === 'notifications/read') {
+      const b = await request.json().catch(() => ({}));
+      const f = { userId: ctx.me.id, read: false };
+      if (!b.all) f.id = { $in: Array.isArray(b.ids) ? b.ids : [] };
+      await db.collection('notifications').updateMany(f, { $set: { read: true, readAt: new Date().toISOString() } });
+      return ok({ success: true });
+    }
+    // WEB PUSH: save this device's subscription
+    if (route === 'push/subscribe') {
+      const { subscription } = await request.json().catch(() => ({}));
+      if (!subscription?.endpoint || !/^https:\/\//.test(subscription.endpoint) || !subscription?.keys?.p256dh) return err('Invalid subscription');
+      await db.collection('pushSubs').updateOne({ endpoint: subscription.endpoint }, { $set: { endpoint: subscription.endpoint, subscription, userId: ctx.me.id, role: ctx.me.role, userAgent: String(request.headers.get('user-agent') || '').slice(0, 200), updatedAt: new Date().toISOString() } }, { upsert: true });
+      return ok({ success: true });
+    }
+    if (route === 'push/unsubscribe') {
+      const { endpoint } = await request.json().catch(() => ({}));
+      if (endpoint) await db.collection('pushSubs').deleteOne({ endpoint, userId: ctx.me.id });
+      return ok({ success: true });
+    }
+    // Test notification to yourself
+    if (route === 'notifications/test') {
+      await notify(db, [ctx.me.id], { type: 'info', title: 'Notifications are working ✅', body: 'You will get alerts for assignments, community posts, fees and more.', page: 'dashboard' });
+      return ok({ success: true });
+    }
+
     // LOG OUT FROM ALL DEVICES (revokes every token of this user)
     if (route === 'auth/logout-all') {
       await db.collection('users').updateOne({ id: ctx.me.id }, { $inc: { tokenVersion: 1 } });
@@ -1030,6 +1076,7 @@ export async function POST(request, { params }) {
         });
       }
       const cert = await db.collection('certificates').findOne({ studentId }, { projection: { _id: 0 } });
+      await safeNotify(() => notify(db, [studentId], { type: 'certificate', title: 'Your certificate is ready 🎓', body: `${cert.course || 'Course'} · download it from My Certificate`, page: 'certificates', refId: cert.id, actor: ctx.me, key: `cert:${cert.id}:${cert.updatedAt || cert.issuedAt}` }));
       return ok({ certificate: cert });
     }
 
@@ -1177,6 +1224,7 @@ export async function POST(request, { params }) {
 
       await db.collection('fees').insertOne(fee);
       const { _id, ...safe } = fee;
+      await safeNotify(() => notify(db, [studentId], { type: 'fee', title: initialReceipts.length ? `Payment received: ${inr(initialReceipts.reduce((a, r) => a + r.amount, 0))}` : 'Your fee plan is ready', body: `${fee.course} · total ${inr(fee.totalAmount)} · ${fee.installments.length} installment(s)`, page: 'fees', refId: fee.id, actor: ctx.me }));
       return ok({ fee: safe, initialReceipts });
     }
 
@@ -1211,6 +1259,7 @@ export async function POST(request, { params }) {
         createdByName: me?.name || 'Admin',
         paidAt: new Date().toISOString(),
       });
+      await safeNotify(() => notify(db, [fee.studentId], { type: 'fee', title: `Payment received: ${inr(fee.installments[installmentIndex].amount)}`, body: `${fee.installments[installmentIndex].label} · receipt ${receiptNo} · pending ${inr(updated.pendingAmount)}`, page: 'fees', refId: feeId, actor: me }));
       return ok({ success: true, receiptNo, fee: { ...updated, _id: undefined } });
     }
 
@@ -1297,6 +1346,14 @@ export async function POST(request, { params }) {
       await db.collection('posts').insertOne(post);
       await awardXP(db, me.id, type === 'question' ? 'question' : 'post');
       const { _id, ...safe } = post;
+      await safeNotify(async () => {
+        let ids, where;
+        if (groupId) { const g = await db.collection('groups').findOne({ id: groupId }); ids = await groupAudience(db, g); where = `${g?.emoji || ''} ${g?.name || 'group'}`.trim(); }
+        else if (batchId) { ids = [...(await studentsOfBatches(db, [batchId])), ...(await staffOfBatch(db, batchId))]; where = (await db.collection('batches').findOne({ id: batchId }))?.name || 'your batch'; }
+        else { ids = await allUsers(db); where = 'Community'; }
+        const label = { question: 'asked a question', showcase: 'shared their work', announcement: 'posted an announcement' }[type] || 'posted';
+        await notify(db, ids, { type: 'post', title: `${me.name} ${label} in ${where}`, body: short(title || content, 140), page: 'community', refId: post.id, actor: me });
+      });
       return ok({ post: safe });
     }
 
@@ -1324,6 +1381,11 @@ export async function POST(request, { params }) {
       if (post?.type === 'question' && me.id !== post.authorId) await awardXP(db, me.id, 'answer');
       else await awardXP(db, me.id, 'comment');
       const { _id, ...safe } = comment;
+      await safeNotify(async () => {
+        const others = (await db.collection('comments').find({ postId: p[2] }, { projection: { authorId: 1 } }).toArray()).map(c => c.authorId);
+        await notify(db, [post.authorId], { type: 'comment', title: `${me.name} ${post.type === 'question' ? 'answered your question' : 'commented on your post'}`, body: short(content, 140), page: 'community', refId: post.id, actor: me });
+        await notify(db, others.filter(id => id !== post.authorId), { type: 'comment', title: `${me.name} also replied on "${short(post.title || post.body, 50)}"`, body: short(content, 140), page: 'community', refId: post.id, actor: me });
+      });
       return ok({ comment: safe });
     }
 
@@ -1343,6 +1405,10 @@ export async function POST(request, { params }) {
       const lesson = { id: uuidv4(), moduleId: body.moduleId, courseId: body.courseId, title: body.title, type: body.type || 'video', contentUrl: body.contentUrl || '', description: body.description || '', duration: body.duration || '', order: body.order || 0, createdAt: new Date().toISOString() };
       await db.collection('lessons').insertOne(lesson);
       const { _id, ...safe } = lesson;
+      await safeNotify(async () => {
+        const c = await db.collection('courses').findOne({ id: lesson.courseId });
+        if (c) await notify(db, await studentsOfCourse(db, c.name), { type: 'lesson', title: `New lesson: ${short(lesson.title, 70)}`, body: `${c.name}${lesson.duration ? ` · ${lesson.duration}` : ''}`, page: 'lms', refId: lesson.id, actor: ctx.me });
+      });
       return ok({ lesson: safe });
     }
 
@@ -1376,6 +1442,7 @@ export async function POST(request, { params }) {
       };
       await db.collection('assignments').insertOne(a);
       const { _id, ...safe } = a;
+      await safeNotify(async () => notify(db, await studentsOfBatches(db, [a.batchId]), { type: 'assignment', title: `New assignment: ${short(a.title, 70)}`, body: `${a.dueDate ? `Due ${a.dueDate}${a.dueTime ? ' ' + a.dueTime : ''} · ` : ''}${a.maxScore} points · by ${me.name}`, page: 'assignments', refId: a.id, actor: me }));
       return ok({ assignment: safe });
     }
 
@@ -1401,6 +1468,7 @@ export async function POST(request, { params }) {
         await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, attempts: 1, submittedAt: now, grade: null, feedback: '' });
         await awardXP(db, me.id, 'assignment_submit');
       }
+      await safeNotify(async () => notify(db, [asg.createdBy, ...(await staffOfBatch(db, asg.batchId))], { type: 'submission', title: `${me.name} ${existing ? 'resubmitted' : 'submitted'}: ${short(asg.title, 60)}`, body: `${asg.batchName || ''}${late ? ' · late' : ''}${files.length ? ` · ${files.length} file(s)` : ''}`, page: 'assignments', refId: asg.id, actor: me }));
       return ok({ success: true });
     }
 
@@ -1413,6 +1481,11 @@ export async function POST(request, { params }) {
         if (!asg || !ctx.inScope(asg.batchId)) return forbidden();
       }
       await db.collection('submissions').updateOne({ id: submissionId }, { $set: { grade: grade === '' || grade === null || grade === undefined ? null : Number(grade), feedback, gradedAt: new Date().toISOString(), gradedBy: ctx.me.name } });
+      await safeNotify(async () => {
+        const sub = await db.collection('submissions').findOne({ id: submissionId });
+        const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
+        if (sub && asg) await notify(db, [sub.studentId], { type: 'grade', title: sub.grade !== null && sub.grade !== undefined ? `Graded ${sub.grade}/${asg.maxScore}: ${short(asg.title, 60)}` : `Feedback on: ${short(asg.title, 60)}`, body: feedback ? short(feedback, 140) : `by ${ctx.me.name}`, page: 'assignments', refId: asg.id, actor: ctx.me, key: `grade:${submissionId}:${sub.grade}:${short(feedback, 40)}` });
+      });
       return ok({ success: true });
     }
 

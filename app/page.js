@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, Fragment } from 'react';
+import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -4420,10 +4420,13 @@ function SettingsPage({ currentUser, onUserUpdate }) {
       }
       setNotifOn(true);
       localStorage.setItem('zts_notif_pref', 'on');
+      enablePush().catch(() => {});
       notify('Notifications enabled', 'You\'ll get instant alerts for leads, payments, submissions & more');
     } else {
+      if (currentUser.role === 'student') return toast.info('Notifications are required for students and cannot be turned off.');
       setNotifOn(false);
       localStorage.setItem('zts_notif_pref', 'off');
+      try { const reg = await navigator.serviceWorker?.getRegistration(); const sub = await reg?.pushManager.getSubscription(); if (sub) { await api('/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); } } catch {}
       toast.info('Browser notifications turned off');
     }
   };
@@ -4431,8 +4434,7 @@ function SettingsPage({ currentUser, onUserUpdate }) {
   const testNotif = () => {
     if (!notifOn) return toast.error('Turn on notifications first');
     if (permission !== 'granted') return toast.error('Browser permission not granted');
-    browserNotify('🔔 Test Notification', 'Zero to Skill CRM notifications are working perfectly!');
-    toast.success('Test notification fired', { description: 'Check your desktop / notification tray' });
+    enablePush().then(() => api('/notifications/test', { method: 'POST', body: '{}' })).then(() => toast.success('Test notification sent', { description: 'It arrives on every device where you turned notifications on' })).catch(e => toast.error(e.message));
   };
 
   const permBadge = permission === 'granted'
@@ -4766,6 +4768,134 @@ function MyCertificate() {
   );
 }
 
+// ---------------- NOTIFICATIONS (bell + web push) ----------------
+const urlB64ToUint8 = (b64) => { const pad = '='.repeat((4 - (b64.length % 4)) % 4); const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map(c => c.charCodeAt(0))); };
+const pushSupported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone);
+
+// Registers the service worker and saves this device's push subscription on the server
+async function enablePush({ ask = false } = {}) {
+  if (!pushSupported()) return 'unsupported';
+  let perm = Notification.permission;
+  if (perm === 'default' && ask) perm = await Notification.requestPermission();
+  if (perm !== 'granted') return perm;
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const { publicKey } = await api('/push/key');
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && localStorage.getItem('zts_vapid') && localStorage.getItem('zts_vapid') !== publicKey) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(publicKey) });
+  localStorage.setItem('zts_vapid', publicKey);
+  await api('/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }) });
+  return 'granted';
+}
+
+const NOTIF_META = {
+  assignment: { icon: ClipboardList, tone: 'bg-[#FFF3C4] text-[#7A5A00]' },
+  submission: { icon: Upload, tone: 'bg-[#E3ECFF] text-[#2A4BB8]' },
+  grade: { icon: Trophy, tone: 'bg-[#E6F4EC] text-[#1F7A50]' },
+  post: { icon: MessageSquare, tone: 'bg-[#FFE7DB] text-[#B53C14]' },
+  comment: { icon: MessageCircle, tone: 'bg-[#EFE7FF] text-[#5B35B5]' },
+  lesson: { icon: PlayCircle, tone: 'bg-[#FFE7DB] text-[#B53C14]' },
+  fee: { icon: IndianRupee, tone: 'bg-[#FDE8E8] text-[#B42318]' },
+  certificate: { icon: Award, tone: 'bg-[#E6F4EC] text-[#1F7A50]' },
+  info: { icon: Bell, tone: 'bg-[#F2F1EE] text-[#17181C]' },
+};
+const timeAgo = (iso) => { const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000)); if (s < 60) return 'just now'; const m = Math.round(s / 60); if (m < 60) return `${m}m ago`; const h = Math.round(m / 60); if (h < 24) return `${h}h ago`; const d = Math.round(h / 24); return d < 7 ? `${d}d ago` : new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); };
+
+function NotificationCenter({ user, goTo }) {
+  const [items, setItems] = useState([]);
+  const [unread, setUnread] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [perm, setPerm] = useState(typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported');
+  const seen = useRef(null);
+  const isStudent = user.role === 'student';
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api('/notifications?limit=40');
+      setItems(r.items || []); setUnread(r.unread || 0);
+      // Pop a toast for anything new since the last check (the app is open)
+      const ids = new Set((r.items || []).map(n => n.id));
+      if (seen.current) {
+        const fresh = (r.items || []).filter(n => !n.read && !seen.current.has(n.id)).slice(0, 3);
+        for (const n of fresh) toast(n.title, { description: n.body, action: { label: 'Open', onClick: () => goTo(n.page) } });
+      }
+      seen.current = ids;
+      if ('setAppBadge' in navigator) { try { r.unread ? navigator.setAppBadge(r.unread) : navigator.clearAppBadge(); } catch {} }
+    } catch {}
+  }, [goTo]);
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    const onMsg = (e) => { if (e.data?.type === 'zts-push') load(); if (e.data?.type === 'zts-open' && e.data.page) goTo(e.data.page); };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    // Already allowed → make sure this device is subscribed
+    if (pushSupported() && Notification.permission === 'granted') enablePush().catch(() => {});
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); navigator.serviceWorker?.removeEventListener('message', onMsg); };
+  }, [user.id]);
+
+  const turnOn = async () => {
+    if (isIOS() && !isStandalone()) return toast.info('On iPhone: tap Share → "Add to Home Screen", open Zero to Skill from the home screen, then turn on notifications.', { duration: 9000 });
+    try { const p = await enablePush({ ask: true }); setPerm(p); if (p === 'granted') { notifyToast('Notifications are on ✅'); api('/notifications/test', { method: 'POST', body: '{}' }).then(load).catch(() => {}); } else if (p === 'denied') toast.error('Notifications are blocked. Click the 🔒 lock icon next to the website address → Notifications → Allow, then reload.', { duration: 10000 }); }
+    catch (e) { toast.error(e.message || 'Could not turn on notifications'); }
+  };
+  const notifyToast = (t) => toast.success(t);
+  const markAll = async () => { try { await api('/notifications/read', { method: 'POST', body: JSON.stringify({ all: true }) }); setItems(xs => xs.map(n => ({ ...n, read: true }))); setUnread(0); } catch {} };
+  const openItem = async (n) => {
+    setOpen(false); goTo(n.page || 'dashboard');
+    if (!n.read) { setItems(xs => xs.map(x => x.id === n.id ? { ...x, read: true } : x)); setUnread(u => Math.max(0, u - 1)); api('/notifications/read', { method: 'POST', body: JSON.stringify({ ids: [n.id] }) }).catch(() => {}); }
+  };
+  const needsPermission = pushSupported() ? perm !== 'granted' : (isIOS() && !isStandalone());
+
+  return (
+    <>
+      {/* Students must keep notifications on — this banner stays until they allow them */}
+      {isStudent && needsPermission && (
+        <div className="mb-4 rounded-[22px] bg-[#17181C] text-white px-4 py-3.5 flex items-center gap-3 flex-wrap">
+          <span className="w-10 h-10 rounded-2xl bg-[#EE5A28] flex items-center justify-center flex-shrink-0 animate-pulse"><Bell className="w-5 h-5" /></span>
+          <span className="flex-1 min-w-[200px]"><span className="block font-extrabold">Turn on notifications (required)</span><span className="block text-xs text-[#A9AAB1]">{perm === 'denied' ? 'Notifications are blocked — click the 🔒 icon next to the website address → Notifications → Allow, then reload.' : isIOS() && !isStandalone() ? 'iPhone: tap Share → "Add to Home Screen", open the app from your home screen, then tap Turn on.' : 'Get alerts for new assignments, grades, community posts, lessons and fee reminders.'}</span></span>
+          <Button onClick={turnOn} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white h-10 px-5">Turn on</Button>
+        </div>
+      )}
+      {!isStudent && needsPermission && perm !== 'denied' && (
+        <button onClick={turnOn} className="mb-4 w-full text-left rounded-[22px] bg-white px-4 py-3 flex items-center gap-3 text-sm"><Bell className="w-4 h-4 text-[#EE5A28]" /><span className="flex-1 font-bold">Turn on notifications on this device to get submissions, comments & updates instantly</span><span className="text-xs font-extrabold text-[#EE5A28]">Turn on →</span></button>
+      )}
+
+      <div className="fixed z-40 top-3 right-3 lg:top-5 lg:right-6">
+        <button onClick={() => setOpen(o => !o)} aria-label="Notifications" className="relative w-11 h-11 rounded-2xl bg-white shadow-[0_8px_24px_-10px_rgba(23,24,28,0.35)] flex items-center justify-center hover:bg-[#FFF0E9] transition">
+          <Bell className="w-5 h-5" />
+          {unread > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#EE5A28] text-white text-[11px] font-extrabold flex items-center justify-center ring-2 ring-[#F2F1EE]">{unread > 99 ? '99+' : unread}</span>}
+        </button>
+        {open && <>
+          <div className="fixed inset-0 z-[-1]" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 mt-2 w-[min(92vw,400px)] max-h-[75vh] rounded-[24px] bg-white shadow-[0_24px_60px_-20px_rgba(23,24,28,0.45)] border border-black/[0.04] flex flex-col overflow-hidden">
+            <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-[#F2F1EE]">
+              <div><div className="font-extrabold text-[17px] tracking-tight">Notifications</div><div className="text-xs text-[#6E6F76] font-semibold">{unread ? `${unread} unread` : 'All caught up'}</div></div>
+              {unread > 0 && <button onClick={markAll} className="text-xs font-extrabold text-[#EE5A28]">Mark all read</button>}
+            </div>
+            <div className="overflow-y-auto zts-scroll flex-1">
+              {items.map(n => { const m = NOTIF_META[n.type] || NOTIF_META.info; return (
+                <button key={n.id} onClick={() => openItem(n)} className={`w-full text-left flex gap-3 px-4 py-3 border-b border-[#F7F6F3] hover:bg-[#FFF8F4] ${n.read ? '' : 'bg-[#FFFBF8]'}`}>
+                  <span className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${m.tone}`}><m.icon className="w-4 h-4" /></span>
+                  <span className="flex-1 min-w-0"><span className={`block text-sm leading-snug ${n.read ? 'font-semibold text-[#3B3D45]' : 'font-extrabold'}`}>{n.title}</span>{n.body && <span className="block text-xs text-[#6E6F76] mt-0.5 line-clamp-2">{n.body}</span>}<span className="block text-[11px] text-[#84858C] mt-1 font-bold">{timeAgo(n.createdAt)}</span></span>
+                  {!n.read && <span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] mt-1.5 flex-shrink-0" />}
+                </button>
+              ); })}
+              {!items.length && <div className="py-12 text-center text-sm text-[#84858C]"><Bell className="w-8 h-8 mx-auto mb-2 opacity-40" />No notifications yet</div>}
+            </div>
+            {needsPermission && <button onClick={turnOn} className="px-4 py-3 text-xs font-extrabold text-white bg-[#17181C] text-center">🔔 Turn on phone / desktop notifications</button>}
+          </div>
+        </>}
+      </div>
+    </>
+  );
+}
+
 // ---------------- APP ----------------
 function App() {
   const [user, setUser] = useState(null);
@@ -4782,6 +4912,8 @@ function App() {
     if (c === '1') setCollapsed(true);
   }, []);
   useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('sidebar-collapsed', collapsed ? '1' : '0'); }, [collapsed]);
+  // Opened from a notification: /?page=assignments
+  useEffect(() => { if (!user) return; const pg = new URLSearchParams(window.location.search).get('page'); if (pg) { if (canOpen(user, pg)) setActive(pg); window.history.replaceState(null, '', '/'); } }, [user?.id]);
 
   useEffect(() => {
     if (user && !canOpen(user, active)) {
@@ -4803,7 +4935,8 @@ function App() {
             <div className="flex items-center gap-2 font-extrabold tracking-tight"><Image src="/logo.png" alt="" width={28} height={28} className="rounded-lg" />Zero to Skill</div>
             <div className="w-10" />
           </header>
-          <div className="p-4 md:p-6 lg:p-8 lg:pl-6 max-w-[1500px]">
+          <div className="p-4 md:p-6 lg:p-8 lg:pl-6 lg:pr-20 max-w-[1500px]">
+            <NotificationCenter user={user} goTo={setActive} />
             {!canOpen(user, active) && <div className="text-center py-24 text-slate-500"><Lock className="w-10 h-10 mx-auto mb-3 text-slate-300" />You do not have access to this section.</div>}
             {canOpen(user, active) && <>
             {active === 'dashboard' && <Dashboard user={user} goTo={setActive} />}
