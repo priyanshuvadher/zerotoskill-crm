@@ -36,7 +36,7 @@ const tokenFor = (u) => signToken({ id: u.id, email: u.email, role: u.role, tv: 
 
 // ---------------- LOGIN PROTECTION (brute force) ----------------
 const DUMMY_HASH = '$2b$10$MTDz3P5DyYPXAoPMqrlHWur1tickjyI4nLBjj0xsWJTBFkCLnQBAK'; // equalises timing for unknown emails
-const LOCK_MINUTES = 15, MAX_FAILS_EMAIL = 5, MAX_FAILS_IP = 25;
+const LOCK_MINUTES = 15, MAX_FAILS_EMAIL = 5;
 const clientIp = (request) => String(request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
 async function loginBlocked(db, keys) {
   const since = new Date(Date.now() - LOCK_MINUTES * 60000).toISOString();
@@ -855,7 +855,8 @@ export async function POST(request, { params }) {
       const { email: rawEmail, password } = await request.json().catch(() => ({}));
       const email = String(rawEmail || '').trim();
       if (!email || !password || typeof password !== 'string') return err('Invalid credentials', 401);
-      const keys = [[`email:${email.toLowerCase()}`, MAX_FAILS_EMAIL], [`ip:${clientIp(request)}`, MAX_FAILS_IP]];
+      // Lock per account (not per IP: behind a shared proxy an IP lock could block everyone)
+      const keys = [[`email:${email.toLowerCase()}`, MAX_FAILS_EMAIL]];
       if (await loginBlocked(db, keys)) return err(`Too many wrong attempts. Please try again after ${LOCK_MINUTES} minutes.`, 429);
       const user = await db.collection('users').findOne({ email: { $regex: `^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
       const okPw = user ? await verifyPassword(password, user.password) : (await verifyPassword(password, DUMMY_HASH), false);
