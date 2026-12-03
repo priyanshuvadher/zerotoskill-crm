@@ -25,7 +25,32 @@ async function currentUser(request) {
   const t = await requireAuth(request);
   if (!t) return null;
   const db = await getDb();
-  return db.collection('users').findOne({ id: t.id });
+  const u = await db.collection('users').findOne({ id: t.id });
+  if (!u) return null;
+  // Token is revoked when the password changes / admin resets it / "log out everywhere"
+  if ((u.tokenVersion || 0) !== (t.tv || 0)) return null;
+  if (u.disabled) return null;
+  return u;
+}
+const tokenFor = (u) => signToken({ id: u.id, email: u.email, role: u.role, tv: u.tokenVersion || 0 });
+
+// ---------------- LOGIN PROTECTION (brute force) ----------------
+const DUMMY_HASH = '$2b$10$MTDz3P5DyYPXAoPMqrlHWur1tickjyI4nLBjj0xsWJTBFkCLnQBAK'; // equalises timing for unknown emails
+const LOCK_MINUTES = 15, MAX_FAILS_EMAIL = 5, MAX_FAILS_IP = 25;
+const clientIp = (request) => String(request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown').split(',')[0].trim();
+async function loginBlocked(db, keys) {
+  const since = new Date(Date.now() - LOCK_MINUTES * 60000).toISOString();
+  for (const [key, max] of keys) {
+    const n = await db.collection('loginAttempts').countDocuments({ key, at: { $gte: since } });
+    if (n >= max) return true;
+  }
+  return false;
+}
+async function recordFail(db, keys) {
+  const at = new Date().toISOString();
+  await db.collection('loginAttempts').insertMany(keys.map(([key]) => ({ key, at })));
+  // keep the collection small
+  await db.collection('loginAttempts').deleteMany({ at: { $lt: new Date(Date.now() - 24 * 3600000).toISOString() } });
 }
 
 
@@ -827,12 +852,17 @@ export async function POST(request, { params }) {
 
   try {
     if (route === 'auth/login') {
-      const { email, password } = await request.json();
-      const user = await db.collection('users').findOne({ email });
-      if (!user) return err('Invalid credentials', 401);
-      const okPw = await verifyPassword(password, user.password);
-      if (!okPw) return err('Invalid credentials', 401);
-      const token = signToken({ id: user.id, email: user.email, role: user.role });
+      const { email: rawEmail, password } = await request.json().catch(() => ({}));
+      const email = String(rawEmail || '').trim();
+      if (!email || !password || typeof password !== 'string') return err('Invalid credentials', 401);
+      const keys = [[`email:${email.toLowerCase()}`, MAX_FAILS_EMAIL], [`ip:${clientIp(request)}`, MAX_FAILS_IP]];
+      if (await loginBlocked(db, keys)) return err(`Too many wrong attempts. Please try again after ${LOCK_MINUTES} minutes.`, 429);
+      const user = await db.collection('users').findOne({ email: { $regex: `^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } });
+      const okPw = user ? await verifyPassword(password, user.password) : (await verifyPassword(password, DUMMY_HASH), false);
+      if (!user || !okPw || user.disabled) { await recordFail(db, keys); return err('Invalid credentials', 401); }
+      await db.collection('loginAttempts').deleteMany({ key: keys[0][0] });
+      await db.collection('users').updateOne({ id: user.id }, { $set: { lastLoginAt: new Date().toISOString(), lastLoginIp: clientIp(request) } });
+      const token = tokenFor(user);
       const { password: _p, _id, ...safe } = user;
       const permissions = resolvePermissions(user, await getRoleConfig(db));
       return ok({ user: { ...safe, permissions }, token });
@@ -843,8 +873,10 @@ export async function POST(request, { params }) {
       const { currentPassword, newPassword } = await request.json();
       const okPw = await verifyPassword(currentPassword, me.password);
       if (!okPw) return err('Current password incorrect');
-      await db.collection('users').updateOne({ id: me.id }, { $set: { password: await hashPassword(newPassword), plainPassword: newPassword } });
-      return ok({ success: true });
+      if (!newPassword || String(newPassword).length < 6) return err('New password must be at least 6 characters');
+      await db.collection('users').updateOne({ id: me.id }, { $set: { password: await hashPassword(newPassword), plainPassword: newPassword }, $inc: { tokenVersion: 1 } });
+      const fresh = await db.collection('users').findOne({ id: me.id });
+      return ok({ success: true, token: tokenFor(fresh) }); // other devices are logged out
     }
 
     if (route === 'auth/change-email') {
@@ -862,6 +894,12 @@ export async function POST(request, { params }) {
     const ctx = await getCtx(db, request);
     if (!ctx) return err('Unauthorized', 401);
     const { can } = ctx;
+
+    // LOG OUT FROM ALL DEVICES (revokes every token of this user)
+    if (route === 'auth/logout-all') {
+      await db.collection('users').updateOne({ id: ctx.me.id }, { $inc: { tokenVersion: 1 } });
+      return ok({ success: true });
+    }
 
     // FILE UPLOAD (multipart/form-data, field "files", up to 10 files, 25 MB each)
     if (route === 'files') {
@@ -1485,7 +1523,7 @@ export async function PATCH(request, { params }) {
       if (body.specialization !== undefined) update.specialization = String(body.specialization || '');
       if (body.commissionPercent !== undefined) update.commissionPercent = Number(body.commissionPercent) || 0;
       if (body.password) { update.password = await hashPassword(body.password); update.plainPassword = body.password; }
-      await db.collection('users').updateOne({ id: fac.id }, { $set: update });
+      await db.collection('users').updateOne({ id: fac.id }, { $set: update, ...(body.password ? { $inc: { tokenVersion: 1 } } : {}) });
       if (update.name && update.name !== fac.name) {
         await db.collection('batches').updateMany({ facultyId: fac.id }, { $set: { facultyName: update.name } });
         await db.collection('users').updateMany({ role: 'student', mentorId: fac.id }, { $set: { mentorName: update.name } });
@@ -1503,9 +1541,12 @@ export async function PATCH(request, { params }) {
         for (const k of ALL_PERMISSIONS) if (typeof body.permOverrides?.[k] === 'boolean') clean[k] = body.permOverrides[k];
         body.permOverrides = clean;
       }
+      delete body.tokenVersion; delete body.id;
       const update = { ...body, updatedAt: new Date().toISOString() };
-      if (body.password) { update.password = await hashPassword(body.password); update.plainPassword = body.password; }
-      await db.collection('users').updateOne({ id: p[1] }, { $set: update });
+      const ops = { $set: update };
+      if (body.password) { update.password = await hashPassword(body.password); update.plainPassword = body.password; ops.$inc = { tokenVersion: 1 }; }
+      if (body.disabled === true || body.role) ops.$inc = { tokenVersion: 1 };
+      await db.collection('users').updateOne({ id: p[1] }, ops);
       return ok({ success: true });
     }
     if (p[0] === 'students' && p[1]) {
@@ -1529,8 +1570,10 @@ export async function PATCH(request, { params }) {
           if (b) { body.batchName = b.name; body.mentorId = b.facultyId; body.mentorName = b.facultyName; batchChange = { batchId: b.id, batchName: b.name }; }
         }
       }
+      delete body.tokenVersion; delete body.id; delete body.disabled;
+      const pwChanged = !!body.password;
       if (body.password) { body.plainPassword = body.password; body.password = await hashPassword(body.password); } else { delete body.password; }
-      await db.collection('users').updateOne({ id: p[1], role: 'student' }, { $set: { ...body, updatedAt: new Date().toISOString() } });
+      await db.collection('users').updateOne({ id: p[1], role: 'student' }, { $set: { ...body, updatedAt: new Date().toISOString() }, ...(pwChanged ? { $inc: { tokenVersion: 1 } } : {}) });
 
       // Propagate changes to related collections so Fees & Finance / Payment History reflect the transfer
       const feePatch = {};
