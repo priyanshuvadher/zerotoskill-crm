@@ -331,6 +331,17 @@ export async function GET(request, { params }) {
       const me = await db.collection('users').findOne({ id: ctx.me.id });
       return ok({ status: await certStatus(db, me) });
     }
+    // Super Admin only: any student's certificate as the A4 PDF, also before it is issued. Downloading does not issue it.
+    if (p[0] === 'certificates' && p[1] === 'student' && p[2] && p[3] === 'pdf') {
+      if (!ctx.isSuper) return forbidden();
+      const st = await db.collection('users').findOne({ id: p[2], role: 'student' });
+      if (!st) return err('Student not found', 404);
+      const cert = await db.collection('certificates').findOne({ studentId: st.id });
+      const name = cert?.certificateName || defaultCertName(st);
+      const pronoun = cert?.pronoun || defaultPronoun(st);
+      const bytes = await renderCertificate({ name, pronoun, title: `Zero to Skill Certificate - ${name}` });
+      return new NextResponse(bytes, { status: 200, headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${certFileName(name)}"`, 'Cache-Control': 'no-store' } });
+    }
     if (p[0] === 'certificates' && p[1] && p[2] === 'pdf') {
       const cert = await db.collection('certificates').findOne({ id: p[1] });
       if (!cert) return err('Certificate not found', 404);
