@@ -4530,17 +4530,20 @@ function SettingsPage({ currentUser, onUserUpdate }) {
 }
 
 // ---------------- CERTIFICATES ----------------
-async function downloadCertificatePdf(cert) {
+async function savePdf(path, certificateName) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : '';
-  const res = await fetch(`${API}/certificates/${cert.id}/pdf`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${API}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Download failed'); }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = `Zero_To_Skill_Certificate_${String(cert.certificateName || 'Student').trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_A4.pdf`;
+  a.href = url; a.download = `Zero_To_Skill_Certificate_${String(certificateName || 'Student').trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}_A4.pdf`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+const downloadCertificatePdf = (cert) => savePdf(`/certificates/${cert.id}/pdf`, cert.certificateName);
+// Super Admin only: the same A4 PDF for any student, before it is issued too. It does not issue the certificate.
+const downloadStudentCertificatePdf = (it) => savePdf(`/certificates/student/${it.studentId}/pdf`, it.certificate?.certificateName || it.certificateName);
 
 function certParagraph(pronoun) {
   const p = pronoun === 'she' ? 'she' : 'he';
@@ -4576,6 +4579,7 @@ function Certificates({ currentUser }) {
   const [batch, setBatch] = useState('all');
   const [busy, setBusy] = useState(null);
   const [preview, setPreview] = useState(null);
+  const isSuper = currentUser?.role === 'super_admin';
   const load = useCallback(() => { setLoading(true); api('/certificates').then(r => setItems(r.items || [])).catch(e => toast.error(e.message)).finally(() => setLoading(false)); }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -4606,7 +4610,7 @@ function Certificates({ currentUser }) {
   };
   const download = async (it) => {
     setBusy(it.studentId + 'd');
-    try { await downloadCertificatePdf(it.certificate); } catch (e) { toast.error(e.message); }
+    try { await (it.certificate ? downloadCertificatePdf(it.certificate) : downloadStudentCertificatePdf(it)); } catch (e) { toast.error(e.message); }
     setBusy(null);
   };
   const downloadAll = async () => {
@@ -4692,6 +4696,7 @@ function Certificates({ currentUser }) {
                   <Button size="sm" variant="outline" onClick={() => setPreview(it)}><Eye className="w-3.5 h-3.5" /> Preview</Button>
                   {!it.certificate && <Button size="sm" disabled={!it.eligible || busy === it.studentId + 'i'} onClick={() => issue(it)} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white" title={it.eligible ? '' : 'Needs course completed + all fees paid'}><Award className="w-3.5 h-3.5" /> {busy === it.studentId + 'i' ? 'Issuing…' : 'Issue & download A4 PDF'}</Button>}
                   {it.certificate && <Button size="sm" disabled={busy === it.studentId + 'd'} onClick={() => download(it)} className="bg-[#17181C] text-white"><Download className="w-3.5 h-3.5" /> {busy === it.studentId + 'd' ? 'Preparing…' : 'Download A4 PDF'}</Button>}
+                  {!it.certificate && isSuper && <Button size="sm" variant="outline" disabled={busy === it.studentId + 'd'} onClick={() => download(it)} title="Super Admin download. It does not issue the certificate."><Download className="w-3.5 h-3.5" /> {busy === it.studentId + 'd' ? 'Preparing…' : 'Download A4 PDF'}</Button>}
                 </div>
               </div>
             ))}
@@ -4708,6 +4713,7 @@ function Certificates({ currentUser }) {
             <Button variant="outline" onClick={() => setPreview(null)}>Close</Button>
             {outdated(preview) && <Button variant="outline" onClick={async () => { await issue(preview, false); setPreview(null); }}><RotateCcw className="w-4 h-4" /> Re-issue</Button>}
             {preview?.certificate && <Button onClick={() => download(preview)} className="bg-[#17181C] text-white"><Download className="w-4 h-4" /> Download A4 PDF</Button>}
+            {preview && !preview.certificate && isSuper && <Button variant="outline" disabled={busy === preview.studentId + 'd'} onClick={() => download(preview)} title="Super Admin download. It does not issue the certificate."><Download className="w-4 h-4" /> {busy === preview.studentId + 'd' ? 'Preparing…' : 'Download A4 PDF'}</Button>}
             {preview && !preview.certificate && preview.eligible && <Button onClick={async () => { await issue(preview); setPreview(null); }} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Award className="w-4 h-4" /> Issue & download</Button>}
           </DialogFooter>
         </DialogContent>
