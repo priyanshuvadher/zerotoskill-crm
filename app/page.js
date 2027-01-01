@@ -3694,7 +3694,6 @@ function GuideBrief({ a, user }) {
 function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
   const [guide, setGuide] = useState(null);
   const [assigned, setAssigned] = useState([]);
-  const [autoInfo, setAutoInfo] = useState([]);
   const [today, setToday] = useState(ymdLocal(new Date()));
   const [batchId, setBatchId] = useState(defaultBatch && defaultBatch !== 'all' ? defaultBatch : '');
   const [openMod, setOpenMod] = useState(null);
@@ -3702,26 +3701,14 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
   const [showRules, setShowRules] = useState(false);
   const [dlg, setDlg] = useState(null); // { rows: [{code,title,kind,points,on,dueDate,dueTime}] }
   const [saving, setSaving] = useState(false);
-  const load = async () => { try { const r = await api('/guide'); setGuide(r.guide); setAssigned(r.assigned || []); setAutoInfo(r.autoInfo || []); if (r.today) setToday(r.today); } catch (e) { toast.error(e.message); } };
+  const load = async () => { try { const r = await api('/guide'); setGuide(r.guide); setAssigned(r.assigned || []); if (r.today) setToday(r.today); } catch (e) { toast.error(e.message); } };
   useEffect(() => { load(); }, []);
   useEffect(() => { if (!batchId && batches.length) setBatchId(batches[0].id); }, [batches]);
   const batch = batches.find(b => b.id === batchId);
   const doneFor = (code) => assigned.find(x => x.guideCode === code && x.batchId === batchId);
-  const info = autoInfo.find(x => x.id === batchId) || {};
-  const start = String(info.startDate || batch?.startDate || '').slice(0, 10);
+  const start = String(batch?.startDate || '').slice(0, 10);
   const hasStart = /^\d{4}-\d{2}-\d{2}$/.test(start);
-  const startRaw = start, hasStartRaw = hasStart;
-  const endYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(info.endDate || '').slice(0, 10)) ? String(info.endDate).slice(0, 10) : (hasStartRaw ? addDaysYmd(startRaw, 90) : '');
-  const endImplied = !/^\d{4}-\d{2}-\d{2}$/.test(String(info.endDate || '').slice(0, 10));
-  const ended = !!endYmd && endYmd < today;
-  const autoOn = hasStart && !ended && info.guideAuto !== false;
-  const autoFrom = info.guideAutoFrom || today;
   const modStart = (m) => hasStart ? addDaysYmd(guideWeekOne(start), (m.weeks[0] - 1) * 7) : '';
-  const skipped = new Set(info.guideSkipped || []);
-  const nextAuto = autoOn && guide ? guide.modules.find(m => modStart(m) > today && modStart(m) >= autoFrom && modStart(m) <= endYmd) : null;
-  const afterEnd = autoOn && guide ? guide.modules.filter(m => modStart(m) > endYmd) : [];
-  const [autoSaving, setAutoSaving] = useState(false);
-  const setAuto = async (on) => { setAutoSaving(true); try { await api('/guide/auto', { method: 'POST', body: JSON.stringify({ batchId, on }) }); notify(on ? 'Automatic publishing on' : 'Automatic publishing off', batch?.name || ''); await load(); onAssigned && onAssigned(); } catch (e) { toast.error(e.message); } setAutoSaving(false); };
 
   const openAssign = (items) => {
     if (!batch) return toast.error('Choose a batch first');
@@ -3759,16 +3746,8 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
           <Select value={batchId} onValueChange={setBatchId}><SelectTrigger className="w-72 max-w-full rounded-full bg-[#F7F6F3] border-0"><SelectValue placeholder="Choose batch" /></SelectTrigger><SelectContent>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>
         </div>
         {batch && (
-          <div className="w-full rounded-2xl bg-[#F7F6F3] p-4 flex items-start gap-4 flex-wrap">
-            <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${autoOn ? 'bg-[#1F8A5B] text-white' : 'bg-white text-[#84858C]'}`}><Zap className="w-5 h-5" /></span>
-            <div className="flex-1 min-w-[220px] text-sm">
-              <div className="font-extrabold">Automatic publishing {autoOn ? 'is on' : 'is off'}</div>
-              {!hasStart ? <div className="text-[#5C5D64]">Add a start date to this batch in Batches, then the assignments publish by themselves. Until then use Assign.</div>
-                : ended ? <div className="text-[#5C5D64]">This batch ended on {niceDate(endYmd)}{endImplied ? ' (no end date is set, so the course counts as 90 days from the start)' : ''}, so nothing publishes automatically. Use Assign if you still need something here.</div>
-                : autoOn ? <div className="text-[#5C5D64]">Batch starts {niceDate(start)}; guide week 1 is the week of {niceDay(guideWeekOne(start))}. Each module's assignments and weekly challenge publish on the Monday its week starts, are due that Saturday at 9 PM (the guide's Day 6), and students get a notification. {nextAuto ? <b className="text-[#17181C]">Next: {nextAuto.code} on {niceDay(modStart(nextAuto))}.</b> : 'All modules from here on are already published.'} Modules that began before {niceDate(autoFrom)} are left to you: use Assign.{afterEnd.length ? ` ${afterEnd.map(m => m.code).join(', ')} start${afterEnd.length === 1 ? 's' : ''} after the batch end date (${niceDate(endYmd)}), so ${afterEnd.length === 1 ? 'it does not publish by itself' : 'they do not publish by themselves'}: extend the end date in Batches or use Assign.` : ''}</div>
-                : <div className="text-[#5C5D64]">Nothing publishes by itself. Use Assign, or switch this on.</div>}
-            </div>
-            {hasStart && !ended && <div className="flex items-center gap-2 self-center"><span className="text-xs font-bold text-[#5C5D64]">{autoOn ? 'On' : 'Off'}</span><Switch checked={autoOn} disabled={autoSaving} onCheckedChange={setAuto} className="data-[state=checked]:bg-[#1F8A5B]" aria-label="Automatic publishing" /></div>}
+          <div className="w-full rounded-2xl bg-[#F7F6F3] p-4 text-sm text-[#5C5D64]">
+            <b className="text-[#17181C]">Students see an assignment only after you press Assign.</b> {hasStart ? <>Suggested due dates come from the batch start ({niceDate(start)}): guide week 1 is the week of {niceDay(guideWeekOne(start))}, each module's week starts on a Monday and work is due that Saturday at 9 PM.</> : 'This batch has no start date, so suggested due dates are the next Saturday at 9 PM.'} You can change every date before assigning.
           </div>
         )}
       </div>
@@ -3790,8 +3769,7 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
                 <span className="min-w-0"><span className="block font-extrabold text-[17px] tracking-tight">{m.title}</span><span className="block text-sm text-[#5C5D64] line-clamp-2 mt-0.5">{m.intro}</span><span className="block text-[11px] font-bold text-[#6E6F76] mt-1.5">{m.activities.length} activities · {m.assignments.length} assignments · 1 weekly challenge</span></span>
               </button>
               <div className="flex items-center gap-2 ml-auto">
-                {done < items.length && autoOn && modStart(m) > endYmd && <span className="text-[11px] font-extrabold rounded-full px-2.5 py-1 bg-[#FDE8E8] text-[#B42318]">After end date</span>}
-                {done < items.length && autoOn && modStart(m) > today && modStart(m) >= autoFrom && modStart(m) <= endYmd && <span className="text-[11px] font-extrabold rounded-full px-2.5 py-1 bg-[#E8F3EE] text-[#1F7A50] flex items-center gap-1"><Zap className="w-3 h-3" />Auto {niceDay(modStart(m))}</span>}
+                {done < items.length && hasStart && <span className="text-[11px] font-extrabold rounded-full px-2.5 py-1 bg-[#F7F6F3] text-[#5C5D64] flex items-center gap-1"><CalendarDays className="w-3 h-3" />Week of {niceDay(modStart(m))}</span>}
                 <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${done === items.length ? 'bg-[#E6F4EC] text-[#1F7A50]' : done ? 'bg-[#FFF3C4] text-[#7A5A00]' : 'bg-[#F2F1EE] text-[#5C5D64]'}`}>{done}/{items.length} assigned</span>
                 {done < items.length && <Button size="sm" onClick={() => openAssign(items)} className="rounded-full bg-[#EE5A28] hover:bg-[#D94A1A] text-white">Assign module</Button>}
                 <button onClick={() => setOpenMod(open ? null : m.code)} aria-label={open ? 'Close module' : 'Open module'} className="w-9 h-9 rounded-full bg-[#F7F6F3] flex items-center justify-center"><ChevronDown className={`w-4 h-4 transition ${open ? 'rotate-180' : ''}`} /></button>
@@ -3812,7 +3790,7 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
                           </div>
                           <button onClick={() => setShowBrief(br ? null : it.code)} className="text-xs font-extrabold text-[#5C5D64] hover:text-[#17181C] px-2">{br ? 'Hide brief' : 'View brief'}</button>
                           {d ? <button onClick={() => onOpen(d.id, batchId)} className="text-[11px] font-extrabold rounded-full px-3 py-1.5 bg-[#E6F4EC] text-[#1F7A50] flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />Assigned · due {niceDate(d.dueDate)} · {d.submissionsCount || 0} submitted</button>
-                             : <>{skipped.has(it.code) && <span className="text-[11px] font-bold text-[#B42318]">Deleted earlier · won't auto-publish</span>}<Button size="sm" onClick={() => openAssign([it])} className="rounded-full bg-[#17181C] hover:bg-black text-white">Assign</Button></>}
+                             : <Button size="sm" onClick={() => openAssign([it])} className="rounded-full bg-[#17181C] hover:bg-black text-white">Assign</Button>}
                         </div>
                         {br && <div className="border-t border-[#F2F1EE] p-4"><GuideBrief a={{ batchName: batch?.name, brief: it.kind === 'challenge' ? { kind: 'challenge', module: m.code, moduleTitle: m.title, week: m.week, what: it.a.what, example: it.a.example, reward: it.a.reward, gu: '' } : { kind: it.kind, module: m.code, moduleTitle: m.title, week: m.week, key: it.a.key, make: it.a.make, steps: it.a.steps, example: it.a.example, checklist: it.a.checklist, submit: it.a.submit, due: it.a.due, gu: it.a.gu } }} user={null} /></div>}
                       </div>
