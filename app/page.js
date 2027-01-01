@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import { browserNotify, requestNotifPermission } from '@/lib/notify';
 import { can, PERMISSION_GROUPS, CONFIGURABLE_ROLES } from '@/lib/permissions';
+import { formFor, formFields, checkAnswers, tableRowCount, selectOpts } from '@/lib/guide/forms';
 import { downloadInstallmentReceipt, downloadFullReceipt, paymentForInstallment } from '@/lib/receipt';
 import {
   LayoutDashboard, Users, UserPlus, GraduationCap, IndianRupee, BookOpen,
@@ -3622,6 +3623,212 @@ function LMS({ currentUser }) {
 }
 
 // ---------------- ASSIGNMENTS ----------------
+// ---------------- ASSIGNMENT FORMS: students do the whole assignment inside the LMS ----------------
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fieldInput = 'w-full h-9 rounded-lg border border-[#E4E2DD] bg-white px-2.5 text-sm outline-none focus:border-[#EE5A28] focus:ring-2 focus:ring-[#EE5A28]/15 disabled:bg-[#F7F6F3]';
+const blobToDataUrl = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+
+function FormCell({ c, value, onChange, readOnly, row, answers }) {
+  if (c.t === 'calc') { let v = ''; try { v = c.calc(row || {}); } catch {} return <span className="text-sm font-bold text-[#1F7A50] px-1">{v || '—'}</span>; }
+  if (readOnly) {
+    if (c.t === 'link' && value) return <a href={value} target="_blank" rel="noreferrer" className="text-sm text-[#2A4BB8] underline break-all">{value}</a>;
+    return <span className="text-sm whitespace-pre-wrap break-words">{value || <span className="text-[#B8B8BD]">—</span>}</span>;
+  }
+  if (c.t === 'select') { const opts = selectOpts(c, answers); return <select value={value || ''} onChange={e => onChange(e.target.value)} className={fieldInput}><option value="">Choose…</option>{opts.map(o => <option key={o} value={o}>{o}</option>)}</select>; }
+  if (c.t === 'long') return <textarea value={value || ''} onChange={e => onChange(e.target.value)} rows={2} className={`${fieldInput} h-auto py-1.5 min-h-[36px]`} />;
+  return <input value={value || ''} onChange={e => onChange(e.target.value)} inputMode={c.t === 'num' ? 'decimal' : undefined} type={c.t === 'link' ? 'url' : 'text'} placeholder={c.t === 'link' ? 'https://' : ''} className={fieldInput} />;
+}
+
+function FormTable({ f, value, onChange, readOnly, answers }) {
+  const count = tableRowCount(f, value);
+  const list = Array.from({ length: count }, (_, i) => (Array.isArray(value) && value[i]) || {});
+  const setCell = (i, k, v) => { const next = list.map((r, j) => j === i ? { ...r, [k]: v } : r); onChange(next); };
+  const canAdd = !f.rows && !readOnly && count < (f.maxRows || 60);
+  const canRemove = (i) => !f.rows && !readOnly && count > (f.minRows || 1) && i >= (f.minRows || 1);
+  const shown = readOnly && !f.rows ? list.filter((r, i) => i < (f.minRows || 1) || Object.values(r).some(v => String(v || '').trim())) : list;
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto rounded-xl border border-[#ECEBE7]">
+        <table className="w-full text-left border-collapse min-w-[560px]">
+          <thead><tr className="bg-[#17181C] text-white">
+            {(f.rows || f.numbered || f.rowLabel) && <th className="px-3 py-2 text-[11px] font-extrabold w-[120px]">{f.rowLabel || '#'}</th>}
+            {f.cols.map(c => <th key={c.k} className="px-2 py-2 text-[11px] font-extrabold">{c.label}</th>)}
+            {canAdd && <th className="w-8" />}
+          </tr></thead>
+          <tbody>
+            {shown.map((r, i) => (
+              <tr key={i} className="border-t border-[#F0EFEB] align-top">
+                {(f.rows || f.numbered || f.rowLabel) && <td className="px-3 py-2 text-xs font-bold text-[#5C5D64] whitespace-nowrap">{f.rows ? f.rows[i] : i + 1}</td>}
+                {f.cols.map(c => <td key={c.k} className="px-1.5 py-1.5 min-w-[110px]"><FormCell c={c} value={r[c.k]} row={r} answers={answers} readOnly={readOnly} onChange={v => setCell(i, c.k, v)} /></td>)}
+                {canAdd && <td className="pr-1.5 py-1.5">{canRemove(i) && <button type="button" aria-label="Remove row" onClick={() => onChange(list.filter((_, j) => j !== i))} className="w-7 h-7 rounded-full hover:bg-[#F2F1EE] flex items-center justify-center text-[#84858C]"><X className="w-3.5 h-3.5" /></button>}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {canAdd && <button type="button" onClick={() => onChange([...list, {}])} className="text-xs font-extrabold text-[#EE5A28] flex items-center gap-1"><Plus className="w-3.5 h-3.5" />{f.addLabel || 'Add row'}</button>}
+    </div>
+  );
+}
+
+function FormField({ f, value, onChange, readOnly, answers }) {
+  const label = <div className="text-xs font-bold text-[#3B3D45] mb-1">{f.label}{f.req && !readOnly ? <span className="text-[#EE5A28]"> *</span> : null}</div>;
+  if (f.t === 'table') return <div className="md:col-span-2">{f.label && <div className="text-[13px] text-[#5C5D64] mb-2">{f.label}</div>}<FormTable f={f} value={value} onChange={onChange} readOnly={readOnly} answers={answers} /></div>;
+  if (f.t === 'image') return <div className="md:col-span-2">{label}{readOnly ? (value?.length ? <AttachmentList files={value} compact /> : <span className="text-sm text-[#B8B8BD]">—</span>) : <FilePicker value={value || []} onChange={onChange} purpose="submission" max={f.max || 6} hint="Screenshots or photos (JPG, PNG) — up to 25 MB each" />}</div>;
+  if (readOnly) return <div className={f.t === 'long' ? 'md:col-span-2' : ''}>{label}{f.t === 'link' && value ? <a href={value} target="_blank" rel="noreferrer" className="text-sm text-[#2A4BB8] underline break-all">{value}</a> : <div className="text-sm whitespace-pre-wrap break-words">{value || <span className="text-[#B8B8BD]">—</span>}</div>}</div>;
+  if (f.t === 'long') return <div className="md:col-span-2">{label}<textarea value={value || ''} onChange={e => onChange(e.target.value)} rows={4} placeholder={f.ph || ''} className={`${fieldInput} h-auto py-2`} /></div>;
+  if (f.t === 'select') return <div>{label}<select value={value || ''} onChange={e => onChange(e.target.value)} className={fieldInput}><option value="">Choose…</option>{selectOpts(f, answers).map(o => <option key={o} value={o}>{o}</option>)}</select></div>;
+  if (f.t === 'char') return <div className="md:col-span-2">{label}<div className="relative"><input value={value || ''} maxLength={f.max} onChange={e => onChange(e.target.value)} placeholder={f.ph || ''} className={`${fieldInput} pr-16`} /><span className={`absolute right-2.5 top-2 text-[11px] font-bold ${(value || '').length > f.max ? 'text-[#B42318]' : 'text-[#84858C]'}`}>{(value || '').length}/{f.max}</span></div></div>;
+  return <div>{label}<input value={value || ''} onChange={e => onChange(e.target.value)} type={f.t === 'date' ? 'date' : f.t === 'link' ? 'url' : 'text'} inputMode={f.t === 'num' ? 'decimal' : undefined} placeholder={f.ph || (f.t === 'link' ? 'https://' : '')} className={fieldInput} /></div>;
+}
+
+function GuideFormView({ code, value, onChange, readOnly }) {
+  const form = formFor(code);
+  if (!form) return null;
+  const a = value || {};
+  const set = (k, v) => onChange && onChange({ ...a, [k]: v });
+  return (
+    <div className="space-y-4">
+      {form.sections.map((sct, i) => (
+        <div key={i} className="rounded-2xl border border-[#ECEBE7] bg-white p-4">
+          <div className="font-extrabold text-[15px] mb-3">{sct.title}</div>
+          <div className="grid md:grid-cols-2 gap-3">{sct.fields.map(f => <FormField key={f.k} f={f} value={a[f.k]} answers={a} readOnly={readOnly} onChange={v => set(f.k, v)} />)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FormChecks({ checks }) {
+  if (!checks?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {checks.map((c, i) => <span key={i} className={`text-xs font-bold rounded-full px-3 py-1.5 flex items-center gap-1.5 ${c.ok ? 'bg-[#E6F4EC] text-[#1F7A50]' : 'bg-[#FDE8E8] text-[#B42318]'}`}>{c.ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}{c.label}{c.detail ? <span className="font-semibold opacity-80">· {c.detail}</span> : null}</span>)}
+    </div>
+  );
+}
+
+// A4 page of a student's answers, opened for "Save as PDF"
+async function printGuideWork({ asg, answers, studentName, sub }) {
+  const form = formFor(asg.guideCode); if (!form) return;
+  const w = window.open('', '_blank');
+  if (!w) return toast.error('Allow pop-ups to download the PDF');
+  w.document.write('<p style="font-family:sans-serif;padding:24px">Preparing your PDF…</p>');
+  const imgs = {};
+  for (const f of formFields(form).filter(x => x.t === 'image')) for (const file of (answers[f.k] || [])) {
+    try { const token = localStorage.getItem('token'); const r = await fetch(`${API}/files/${file.id}?inline=1`, { headers: token ? { Authorization: `Bearer ${token}` } : {} }); if (r.ok) imgs[file.id] = await blobToDataUrl(await r.blob()); } catch {}
+  }
+  const val = (f, v) => f.t === 'link' && v ? `<a href="${esc(v)}">${esc(v)}</a>` : esc(v || '—').replace(/\n/g, '<br>');
+  const body = form.sections.map(sct => `<h2>${esc(sct.title)}</h2>` + sct.fields.map(f => {
+    const v = answers[f.k];
+    if (f.t === 'table') {
+      const count = tableRowCount(f, v); const list = Array.from({ length: count }, (_, i) => (Array.isArray(v) && v[i]) || {});
+      const rowsHtml = list.filter((r, i) => f.rows || i < (f.minRows || 1) || Object.values(r).some(x => String(x || '').trim())).map((r, i) => `<tr>${(f.rows || f.numbered || f.rowLabel) ? `<td class="rl">${esc(f.rows ? f.rows[i] : i + 1)}</td>` : ''}${f.cols.map(c => { let x = r[c.k]; if (c.t === 'calc') { try { x = c.calc(r); } catch { x = ''; } } return `<td>${val(c, x)}</td>`; }).join('')}</tr>`).join('');
+      return `${f.label ? `<p class="hint">${esc(f.label)}</p>` : ''}<table><thead><tr>${(f.rows || f.numbered || f.rowLabel) ? `<th>${esc(f.rowLabel || '#')}</th>` : ''}${f.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    }
+    if (f.t === 'image') return `<div class="f"><b>${esc(f.label)}</b><div class="imgs">${(v || []).map(file => imgs[file.id] ? `<img src="${imgs[file.id]}">` : `<span>${esc(file.name)}</span>`).join('') || '—'}</div></div>`;
+    return `<div class="f"><b>${esc(f.label)}</b><div>${val(f, v)}</div></div>`;
+  }).join('')).join('');
+  const { checks } = checkAnswers(asg.guideCode, answers);
+  const graded = sub && sub.grade !== null && sub.grade !== undefined;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(asg.guideCode)} · ${esc(studentName)}</title><style>
+  @page{size:A4;margin:14mm} *{box-sizing:border-box} body{font-family:Inter,Segoe UI,Roboto,Arial,sans-serif;color:#17181C;font-size:11pt;line-height:1.45;margin:0}
+  .bar{background:#F2F1EE;padding:10px 14px;font-size:10pt;display:flex;gap:10px;align-items:center} .bar button{background:#EE5A28;color:#fff;border:0;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer}
+  .wrap{padding:8mm 14mm;max-width:210mm;margin:0 auto} header{border-bottom:3px solid #17181C;padding-bottom:10px;margin-bottom:12px} .brand{font-weight:800;color:#EE5A28;letter-spacing:.02em;font-size:10pt}
+  h1{font-size:18pt;margin:4px 0 6px;letter-spacing:-.02em} .meta{font-size:10pt;color:#5C5D64} h2{font-size:12.5pt;margin:16px 0 6px;padding-top:8px;border-top:1px solid #E4E2DD}
+  .f{margin:6px 0;break-inside:avoid} .f b{display:block;font-size:9.5pt;color:#5C5D64;font-weight:700} .hint{font-size:9.5pt;color:#6E6F76;margin:2px 0 4px}
+  table{width:100%;border-collapse:collapse;margin:4px 0 8px;font-size:9.5pt} th{background:#17181C;color:#fff;text-align:left;padding:5px 6px;font-size:9pt} td{border-bottom:1px solid #ECEBE7;padding:5px 6px;vertical-align:top;word-break:break-word} td.rl{font-weight:700;color:#5C5D64;white-space:nowrap}
+  tr{break-inside:avoid} .imgs{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px} .imgs img{max-width:48%;max-height:90mm;border:1px solid #E4E2DD;border-radius:6px}
+  .checks span{display:inline-block;font-size:9pt;border-radius:999px;padding:3px 9px;margin:2px 4px 2px 0} .ok{background:#E6F4EC;color:#1F7A50} .no{background:#FDE8E8;color:#B42318}
+  .grade{margin-top:10px;padding:10px 12px;border-left:4px solid #EE5A28;background:#FFF8F4;font-size:10pt} @media print{.bar{display:none}.wrap{padding:0;max-width:none}}
+  </style></head><body><div class="bar"><button onclick="print()">Save as PDF</button><span>In the print window choose “Save as PDF”.</span></div><div class="wrap">
+  <header><div class="brand">ZERO TO SKILL · RAJKOT</div><h1>${esc(asg.title)}</h1><div class="meta">${esc(studentName)} · ${esc(asg.batchName || '')} · ${sub?.submittedAt ? 'Submitted ' + esc(new Date(sub.submittedAt).toLocaleString('en-IN')) : 'Draft'} · ${esc(asg.maxScore)} points</div></header>
+  ${checks.length ? `<div class="checks">${checks.map(c => `<span class="${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'} ${esc(c.label)}${c.detail ? ' · ' + esc(c.detail) : ''}</span>`).join('')}</div>` : ''}
+  ${graded ? `<div class="grade"><b>Marks: ${esc(sub.grade)}/${esc(asg.maxScore)}</b>${sub.feedback ? '<br>' + esc(sub.feedback).replace(/\n/g, '<br>') : ''}</div>` : ''}
+  ${body}</div><script>setTimeout(function(){print()},400)</script></body></html>`;
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+function AssignmentWorkspace({ a, user, onSubmitted, isOverdue }) {
+  const sub = a.mySubmission;
+  const closed = isOverdue && a.allowLate === false;
+  const [editing, setEditing] = useState(!sub);
+  const [answers, setAnswers] = useState(null);
+  const [status, setStatus] = useState('');
+  const [selfTicks, setSelfTicks] = useState({});
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const dirty = useRef(false);
+  const form = formFor(a.guideCode);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      let d = null;
+      try { d = (await api(`/assignments/${a.id}/draft`)).draft; } catch {}
+      if (!live) return;
+      const base = sub?.answers || {};
+      setAnswers(d && (!sub || new Date(d.updatedAt) > new Date(sub.submittedAt)) ? d.answers : base);
+      if (d && sub && new Date(d.updatedAt) > new Date(sub.submittedAt)) setEditing(true);
+    })();
+    return () => { live = false; };
+  }, [a.id]);
+  useEffect(() => {
+    if (!editing || !answers || !dirty.current) return;
+    setStatus('Saving…');
+    const t = setTimeout(async () => { try { await api(`/assignments/${a.id}/draft`, { method: 'POST', body: JSON.stringify({ answers }) }); setStatus(`Draft saved ${new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`); } catch (e) { setStatus('Not saved — check your internet'); } }, 1200);
+    return () => clearTimeout(t);
+  }, [answers, editing]);
+  if (!form) return null;
+  if (!answers) return <div className="rounded-2xl bg-[#F7F6F3] p-6 text-sm font-bold text-[#6E6F76]">Loading your work…</div>;
+  const change = (v) => { dirty.current = true; setAnswers(v); setConfirm(false); };
+  const { missing, checks } = checkAnswers(a.guideCode, answers);
+  const failing = checks.filter(c => !c.ok);
+  const self = form.self || [];
+  const submit = async (force) => {
+    if (missing.length) return toast.error(`Fill these first: ${missing.join(', ')}`);
+    if (self.some((_, i) => !selfTicks[i])) return toast.error('Tick the points under "Before you submit"');
+    if (failing.length && !force) { setConfirm(true); return; }
+    setBusy(true);
+    try { await api(`/assignments/${a.id}/submit`, { method: 'POST', body: JSON.stringify({ answers }) }); dirty.current = false; notify('Submitted! 🎉', 'Your work has been sent to your faculty'); setEditing(false); setConfirm(false); onSubmitted && onSubmitted(); }
+    catch (e) { toast.error(e.message); }
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="font-extrabold text-lg tracking-tight">Your work</div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {editing && status && <span className="text-xs font-bold text-[#6E6F76]">{status}</span>}
+          {!editing && <Button size="sm" variant="outline" onClick={() => printGuideWork({ asg: a, answers, studentName: user?.name || '', sub })}><Download className="w-3.5 h-3.5 mr-1" />Download PDF</Button>}
+          {!editing && !closed && <Button size="sm" variant="outline" onClick={() => setEditing(true)}><RotateCcw className="w-3.5 h-3.5 mr-1" />Edit and resubmit</Button>}
+        </div>
+      </div>
+      {sub && !editing && <div className="text-xs text-[#6E6F76]">Submitted {new Date(sub.submittedAt).toLocaleString('en-IN')}{sub.attempts > 1 ? ` · attempt ${sub.attempts}` : ''}{sub.late ? ' · late' : ''}</div>}
+      {closed && !sub && <div className="rounded-2xl bg-[#FDE8E8] text-[#B42318] p-4 text-sm font-bold">The deadline has passed and late submissions are closed.</div>}
+      <GuideFormView code={a.guideCode} value={answers} onChange={change} readOnly={!editing || closed} />
+      <div className="rounded-2xl bg-[#F7F6F3] p-4 space-y-3">
+        <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C]">CHECKED BY THE SYSTEM</div>
+        <FormChecks checks={checks} />
+        {editing && !closed && self.length > 0 && (
+          <div className="space-y-1.5"><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] pt-1">BEFORE YOU SUBMIT</div>
+            {self.map((t, i) => <button key={i} type="button" onClick={() => setSelfTicks(x => ({ ...x, [i]: !x[i] }))} className="w-full flex items-start gap-2 text-left text-sm rounded-xl bg-white px-3 py-2">{selfTicks[i] ? <CheckSquare className="w-4 h-4 text-[#1F8A5B] flex-shrink-0 mt-0.5" /> : <Square className="w-4 h-4 text-[#84858C] flex-shrink-0 mt-0.5" />}<span>{t}</span></button>)}
+          </div>
+        )}
+        {editing && !closed && (
+          <div className="flex items-center gap-2 flex-wrap pt-1">
+            {missing.length > 0 && <span className="text-xs font-bold text-[#B42318]">Still empty: {missing.join(', ')}</span>}
+            {confirm ? <>
+              <span className="text-xs font-bold text-[#7A5A00]">{failing.length} check{failing.length > 1 ? 's' : ''} not passed yet. Fix them, or submit anyway?</span>
+              <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>Keep working</Button>
+              <Button size="sm" disabled={busy} onClick={() => submit(true)} className="bg-[#17181C] text-white">Submit anyway</Button>
+            </> : <Button disabled={busy} onClick={() => submit(false)} className="ml-auto bg-[#EE5A28] hover:bg-[#D94A1A] text-white h-11 px-6"><Upload className="w-4 h-4 mr-1" />{busy ? 'Submitting…' : sub ? 'Submit again' : 'Submit'}</Button>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------------- STUDENT ACTIVITY GUIDE (Course plan + brief) ----------------
 const GUIDE_RULES = 'Late up to 2 days: max 80% of points · Redo within 5 days: max 90% · Pure AI copy-paste: max 50% · Copying a friend: 0 for both';
 const GUIDE_MARKS = 'Marks 1–5 on 4 things: Correct? · Smart thinking? · Good quality? · Clear to read? Total out of 20, changed to the assignment\'s points.';
@@ -3669,7 +3876,7 @@ function GuideBrief({ a, user }) {
       <div className="text-[15px] text-[#3B3D45] leading-relaxed">{b.what}</div>
       {b.example && <div className="rounded-2xl bg-[#FFF8E6] p-4 text-sm flex gap-3"><Lightbulb className="w-4 h-4 text-[#B7791F] flex-shrink-0 mt-0.5" /><div><b>Example:</b> {b.example}</div></div>}
       {b.reward && <div className="rounded-2xl bg-[#17181C] text-white p-4 text-sm flex gap-3"><Trophy className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" /><div><b>Reward:</b> {b.reward}</div></div>}
-      <div className="text-sm rounded-2xl bg-[#F7F6F3] p-4"><b>How to submit:</b> screenshots or links that prove your result. Name files <span className="font-mono text-[13px] bg-white rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></div>
+      <div className="text-sm rounded-2xl bg-[#F7F6F3] p-4">{formFor(b.code) ? <><b>Do it here in the LMS:</b> fill the form below with your numbers, links and screenshots.</> : <><b>How to submit:</b> screenshots or links that prove your result. Name files <span className="font-mono text-[13px] bg-white rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></>}</div>
       {b.gu && <div className="text-sm text-[#5C5D64]">{b.gu}</div>}
     </div>
   );
@@ -3679,10 +3886,11 @@ function GuideBrief({ a, user }) {
       <div><GuideLabel>WHAT YOU MAKE</GuideLabel><div className="text-[16px] font-bold text-[#17181C] leading-snug">{b.make}</div></div>
       {!!b.steps?.length && <div><GuideLabel>STEPS</GuideLabel><ol className="space-y-2">{b.steps.map((s, i) => <li key={i} className="flex gap-3 text-sm leading-relaxed"><span className="w-6 h-6 rounded-full bg-[#FFE7DB] text-[#B53C14] text-xs font-extrabold flex items-center justify-center flex-shrink-0">{i + 1}</span><span className="pt-0.5">{s}</span></li>)}</ol></div>}
       {b.example && <div className="rounded-2xl bg-[#FFF8E6] p-4 text-sm flex gap-3"><Lightbulb className="w-4 h-4 text-[#B7791F] flex-shrink-0 mt-0.5" /><div><b>Example:</b> {b.example}</div></div>}
-      {!!b.checklist?.length && <div><GuideLabel>CHECK BEFORE YOU SUBMIT</GuideLabel><ul className="grid sm:grid-cols-2 gap-2">{b.checklist.map((c, i) => <li key={i} className="flex gap-2 items-start text-sm rounded-xl bg-[#F7F6F3] px-3 py-2"><Square className="w-4 h-4 text-[#84858C] flex-shrink-0 mt-0.5" />{c}</li>)}</ul></div>}
+      {!!b.checklist?.length && !formFor(b.code) && <div><GuideLabel>CHECK BEFORE YOU SUBMIT</GuideLabel><ul className="grid sm:grid-cols-2 gap-2">{b.checklist.map((c, i) => <li key={i} className="flex gap-2 items-start text-sm rounded-xl bg-[#F7F6F3] px-3 py-2"><Square className="w-4 h-4 text-[#84858C] flex-shrink-0 mt-0.5" />{c}</li>)}</ul></div>}
       <div className="rounded-2xl border border-[#ECEBE7] p-4 space-y-2 text-sm">
+        {formFor(b.code) ? <div><b>Do it here in the LMS:</b> fill the form below. Your draft saves by itself, add screenshots and links where asked, then press Submit.</div> : <>
         <div><b>Submit:</b> {b.submit}</div>
-        <div><b>File name:</b> <span className="font-mono text-[13px] bg-[#F7F6F3] rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></div>
+        <div><b>File name:</b> <span className="font-mono text-[13px] bg-[#F7F6F3] rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></div></>}
         <div className="text-[13px] text-[#5C5D64]">{GUIDE_RULES}</div>
         <div className="text-[13px] text-[#5C5D64]">{GUIDE_MARKS}</div>
       </div>
@@ -3855,6 +4063,7 @@ function Assignments({ currentUser }) {
   const [submitForm, setSubmitForm] = useState({ files: [], links: [], notes: '' });
   const [grades, setGrades] = useState({});
   const [mode, setMode] = useState('list'); // list | plan (Student Activity Guide)
+  const [viewSub, setViewSub] = useState(null);
   const [ticks, setTicks] = useState({});
   const isAdmin = can(currentUser, 'assignments.manage');
   const isStudent = currentUser?.role === 'student';
@@ -4019,7 +4228,7 @@ function Assignments({ currentUser }) {
 
       {/* DETAIL */}
       <Dialog open={!!openA} onOpenChange={(o) => !o && setOpenA(null)}>
-        <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0">
+        <DialogContent className={`${openA && formFor(openA.guideCode) ? 'max-w-5xl' : 'max-w-3xl'} max-h-[92vh] overflow-y-auto p-0`}>
           {openA && (<>
             <div className="bg-[#17181C] text-white p-6 relative overflow-hidden">
               <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-16 -top-20" />
@@ -4045,7 +4254,17 @@ function Assignments({ currentUser }) {
                 <div><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">RESOURCES</div><div className="space-y-2"><AttachmentList files={openA.attachments} /><LinkList links={openA.links} /></div></div>
               )}
 
-              {isStudent && (
+              {isStudent && formFor(openA.guideCode) && (<>
+                {openA.mySubmission && openA.mySubmission.grade !== null && openA.mySubmission.grade !== undefined && (
+                  <div className="rounded-2xl border-2 border-[#D7EEDF] bg-[#F3FAF6] p-4 space-y-2">
+                    <div className="font-extrabold flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-[#1F8A5B]" /> Marks: {openA.mySubmission.grade}/{openA.maxScore}</div>
+                    {openA.mySubmission.capReason && <div className="text-xs font-bold text-[#7A5A00]">Max {openA.mySubmission.capPercent}% of points because: {openA.mySubmission.capReason}</div>}
+                    {openA.mySubmission.feedback && <div className="text-sm rounded-xl bg-white p-3 border-l-4 border-[#EE5A28] whitespace-pre-wrap"><b>Faculty feedback:</b> {openA.mySubmission.feedback}</div>}
+                  </div>
+                )}
+                <AssignmentWorkspace key={openA.id + (openA.mySubmission?.submittedAt || '')} a={openA} user={currentUser} isOverdue={isOverdue(openA)} onSubmitted={async () => { const list = await load(); setOpenA(list.find(x => x.id === openA.id) || null); }} />
+              </>)}
+              {isStudent && !formFor(openA.guideCode) && (
                 openA.mySubmission ? (
                   <div className="rounded-2xl border-2 border-[#D7EEDF] bg-[#F3FAF6] p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap"><div className="font-extrabold flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-[#1F8A5B]" /> Your submission</div><div className="flex items-center gap-2">{openA.mySubmission.late && <Badge className="bg-[#FFF3C4] text-[#7A5A00] border-0">Late</Badge>}{openA.mySubmission.grade !== null && openA.mySubmission.grade !== undefined && <Badge className="bg-[#1F8A5B] text-white border-0">Graded: {openA.mySubmission.grade}/{openA.maxScore}</Badge>}</div></div>
@@ -4074,8 +4293,19 @@ function Assignments({ currentUser }) {
                           <div className="flex items-center gap-2.5"><span className="w-9 h-9 rounded-full bg-[#FFE7DB] text-[#B53C14] flex items-center justify-center text-[11px] font-extrabold">{initials(s.studentName)}</span><div><div className="font-bold text-sm">{s.studentName}</div><div className="text-[11px] text-[#6E6F76]">{new Date(s.submittedAt).toLocaleString('en-IN')}{s.attempts > 1 ? ` · attempt ${s.attempts}` : ''}</div></div></div>
                           <div className="flex gap-1.5">{s.late && <Badge className="bg-[#FFF3C4] text-[#7A5A00] border-0">Late</Badge>}{s.grade !== null && s.grade !== undefined ? <Badge className="bg-[#1F8A5B] text-white border-0">{s.grade}/{openA.maxScore}</Badge> : <Badge className="bg-[#F2F1EE] text-[#5C5D64] border-0">Not graded</Badge>}</div>
                         </div>
+                        {s.answers ? (
+                          <div className="space-y-3">
+                            <FormChecks checks={s.checks} />
+                            <div className="flex gap-2 flex-wrap">
+                              <Button size="sm" variant="outline" onClick={() => setViewSub(v => v === s.id ? null : s.id)}><Eye className="w-3.5 h-3.5 mr-1" />{viewSub === s.id ? 'Hide answers' : 'View answers'}</Button>
+                              <Button size="sm" variant="outline" onClick={() => printGuideWork({ asg: openA, answers: s.answers, studentName: s.studentName, sub: s })}><Download className="w-3.5 h-3.5 mr-1" />PDF</Button>
+                            </div>
+                            {viewSub === s.id && <div className="rounded-2xl bg-[#F7F6F3] p-3"><GuideFormView code={openA.guideCode} value={s.answers} readOnly /></div>}
+                          </div>
+                        ) : (<>
                         <AttachmentList files={s.files} compact />
                         <LinkList links={s.links?.length ? s.links : (s.fileUrl ? [{ url: s.fileUrl, label: '' }] : [])} />
+                        </>)}
                         {s.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-[#F7F6F3] p-3">{s.notes}</div>}
                         {openA.latePolicy && (() => { const cap = guideCapOf(openA, s, g.lateExcused); const veryLate = s.late && (Number(s.lateHours) || 0) > openA.latePolicy.graceDays * 24; return (
                           <div className="flex items-center gap-2 flex-wrap text-xs">
