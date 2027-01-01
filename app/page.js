@@ -32,6 +32,7 @@ import {
   TrendingDown, PiggyBank, Tag, Building2, MapPin, Lock, RotateCcw, ArrowRight,
   Paperclip, Link2, Pin, Image as ImageIcon, FileArchive, FileSpreadsheet, FileVideo, CloudUpload,
   ExternalLink, CalendarClock, Globe, Hash, Pencil, Activity, Target, UsersRound,
+  ChevronDown, Timer, Flag, Lightbulb, CheckSquare, Square, ListChecks,
 } from 'lucide-react';
 
 const API = '/api';
@@ -3621,6 +3622,245 @@ function LMS({ currentUser }) {
 }
 
 // ---------------- ASSIGNMENTS ----------------
+// ---------------- STUDENT ACTIVITY GUIDE (Course plan + brief) ----------------
+const GUIDE_RULES = 'Late up to 2 days: max 80% of points · Redo within 5 days: max 90% · Pure AI copy-paste: max 50% · Copying a friend: 0 for both';
+const GUIDE_MARKS = 'Marks 1–5 on 4 things: Correct? · Smart thinking? · Good quality? · Clear to read? Total out of 20, changed to the assignment\'s points.';
+const addDaysYmd = (ymd, n) => { const d = new Date(`${ymd}T00:00:00`); d.setDate(d.getDate() + n); return ymdLocal(d); };
+const nextSaturdayYmd = () => { const d = new Date(); d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7)); return ymdLocal(d); };
+// Guide weeks run Monday to Saturday; week 1 starts on the batch start date if it is a Monday, otherwise on the next Monday (same rule as the server)
+const guideWeekOne = (start) => addDaysYmd(start, (8 - new Date(`${start}T00:00:00`).getDay()) % 7);
+const guideDueDate = (batch, week, day) => {
+  const start = String(batch?.startDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start)) { const v = addDaysYmd(guideWeekOne(start), (week - 1) * 7 + (day - 1)); if (v >= ymdLocal(new Date())) return v; }
+  return nextSaturdayYmd();
+};
+const guideFileName = (a, user) => {
+  const tok = String(a.batchName || 'Batch').split(/[\s\-–·|]+/).find(t => /\d/.test(t)) || String(a.batchName || 'Batch').replace(/[^A-Za-z0-9]/g, '');
+  const first = user?.role === 'student' ? String(user.name || 'YourName').trim().split(/\s+/)[0] : 'YourName';
+  const key = a.brief?.kind === 'challenge' ? 'Challenge' : (a.brief?.key || 'A1');
+  return `${tok}_${first}_${a.brief?.module || 'M01'}_${key}`;
+};
+const niceDate = (ymd) => ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+const niceDay = (ymd) => ymd ? new Date(`${ymd}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+// Same rule as the server: late up to 2 days = max 80%, later = 0 unless faculty allows it; a redo after marks = max 90%
+const guideCapOf = (a, s, excused) => {
+  const lp = a?.latePolicy; if (!lp || !s) return { pct: 100, why: '' };
+  let pct = 100; const why = []; const hrs = Number(s.lateHours) || 0; const ex = excused !== undefined ? excused : !!s.lateExcused;
+  if (s.late) { if (hrs <= lp.graceDays * 24 || ex) { pct = Math.min(pct, lp.maxPercent); why.push(ex && hrs > lp.graceDays * 24 ? 'late, allowed by mentor' : `late ${Math.max(1, Math.ceil(hrs / 24))} day(s)`); } else { pct = 0; why.push(`more than ${lp.graceDays} days late`); } }
+  if (s.redo) { pct = Math.min(pct, lp.redoPercent || 90); why.push('redo'); }
+  return { pct, why: why.join(' + '), max: Math.round((Number(a.maxScore) || 100) * pct / 10) / 10 };
+};
+function guideList(m) {
+  const items = m.assignments.map(a => ({ code: a.code, kind: a.bonus ? 'bonus' : 'assignment', title: a.title, points: a.points, dueWeek: a.dueWeek, dueDay: a.dueDay, submit: a.submit, a }));
+  if (m.challenge) {
+    const pts = Math.max(0, ...(String(m.challenge.reward).match(/(\d+)\s*pts/gi) || []).map(x => parseInt(x, 10)));
+    items.push({ code: `${m.code}-CH`, kind: 'challenge', title: m.challenge.title, points: pts || 10, dueWeek: m.weeks[m.weeks.length - 1], dueDay: 6, submit: 'Proof: screenshots or links', a: m.challenge });
+  }
+  return items;
+}
+
+function GuideLabel({ children }) { return <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">{children}</div>; }
+
+function GuideBrief({ a, user }) {
+  const b = a.brief || {};
+  if (b.kind === 'challenge') return (
+    <div className="space-y-4">
+      <div className="text-xs font-bold text-[#6E6F76]">{b.module} · {b.moduleTitle} · {b.week}</div>
+      <div className="text-[15px] text-[#3B3D45] leading-relaxed">{b.what}</div>
+      {b.example && <div className="rounded-2xl bg-[#FFF8E6] p-4 text-sm flex gap-3"><Lightbulb className="w-4 h-4 text-[#B7791F] flex-shrink-0 mt-0.5" /><div><b>Example:</b> {b.example}</div></div>}
+      {b.reward && <div className="rounded-2xl bg-[#17181C] text-white p-4 text-sm flex gap-3"><Trophy className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" /><div><b>Reward:</b> {b.reward}</div></div>}
+      <div className="text-sm rounded-2xl bg-[#F7F6F3] p-4"><b>How to submit:</b> screenshots or links that prove your result. Name files <span className="font-mono text-[13px] bg-white rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></div>
+      {b.gu && <div className="text-sm text-[#5C5D64]">{b.gu}</div>}
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      <div className="text-xs font-bold text-[#6E6F76]">{b.module} · {b.moduleTitle} · {b.week}{b.due ? ` · Due: ${b.due}` : ''}</div>
+      <div><GuideLabel>WHAT YOU MAKE</GuideLabel><div className="text-[16px] font-bold text-[#17181C] leading-snug">{b.make}</div></div>
+      {!!b.steps?.length && <div><GuideLabel>STEPS</GuideLabel><ol className="space-y-2">{b.steps.map((s, i) => <li key={i} className="flex gap-3 text-sm leading-relaxed"><span className="w-6 h-6 rounded-full bg-[#FFE7DB] text-[#B53C14] text-xs font-extrabold flex items-center justify-center flex-shrink-0">{i + 1}</span><span className="pt-0.5">{s}</span></li>)}</ol></div>}
+      {b.example && <div className="rounded-2xl bg-[#FFF8E6] p-4 text-sm flex gap-3"><Lightbulb className="w-4 h-4 text-[#B7791F] flex-shrink-0 mt-0.5" /><div><b>Example:</b> {b.example}</div></div>}
+      {!!b.checklist?.length && <div><GuideLabel>CHECK BEFORE YOU SUBMIT</GuideLabel><ul className="grid sm:grid-cols-2 gap-2">{b.checklist.map((c, i) => <li key={i} className="flex gap-2 items-start text-sm rounded-xl bg-[#F7F6F3] px-3 py-2"><Square className="w-4 h-4 text-[#84858C] flex-shrink-0 mt-0.5" />{c}</li>)}</ul></div>}
+      <div className="rounded-2xl border border-[#ECEBE7] p-4 space-y-2 text-sm">
+        <div><b>Submit:</b> {b.submit}</div>
+        <div><b>File name:</b> <span className="font-mono text-[13px] bg-[#F7F6F3] rounded px-1.5 py-0.5">{guideFileName(a, user)}</span></div>
+        <div className="text-[13px] text-[#5C5D64]">{GUIDE_RULES}</div>
+        <div className="text-[13px] text-[#5C5D64]">{GUIDE_MARKS}</div>
+      </div>
+      {b.gu && <div className="text-sm text-[#5C5D64]">{b.gu}</div>}
+    </div>
+  );
+}
+
+function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
+  const [guide, setGuide] = useState(null);
+  const [assigned, setAssigned] = useState([]);
+  const [autoInfo, setAutoInfo] = useState([]);
+  const [today, setToday] = useState(ymdLocal(new Date()));
+  const [batchId, setBatchId] = useState(defaultBatch && defaultBatch !== 'all' ? defaultBatch : '');
+  const [openMod, setOpenMod] = useState(null);
+  const [showBrief, setShowBrief] = useState(null);
+  const [showRules, setShowRules] = useState(false);
+  const [dlg, setDlg] = useState(null); // { rows: [{code,title,kind,points,on,dueDate,dueTime}] }
+  const [saving, setSaving] = useState(false);
+  const load = async () => { try { const r = await api('/guide'); setGuide(r.guide); setAssigned(r.assigned || []); setAutoInfo(r.autoInfo || []); if (r.today) setToday(r.today); } catch (e) { toast.error(e.message); } };
+  useEffect(() => { load(); }, []);
+  useEffect(() => { if (!batchId && batches.length) setBatchId(batches[0].id); }, [batches]);
+  const batch = batches.find(b => b.id === batchId);
+  const doneFor = (code) => assigned.find(x => x.guideCode === code && x.batchId === batchId);
+  const info = autoInfo.find(x => x.id === batchId) || {};
+  const start = String(info.startDate || batch?.startDate || '').slice(0, 10);
+  const hasStart = /^\d{4}-\d{2}-\d{2}$/.test(start);
+  const startRaw = start, hasStartRaw = hasStart;
+  const endYmd = /^\d{4}-\d{2}-\d{2}$/.test(String(info.endDate || '').slice(0, 10)) ? String(info.endDate).slice(0, 10) : (hasStartRaw ? addDaysYmd(startRaw, 90) : '');
+  const endImplied = !/^\d{4}-\d{2}-\d{2}$/.test(String(info.endDate || '').slice(0, 10));
+  const ended = !!endYmd && endYmd < today;
+  const autoOn = hasStart && !ended && info.guideAuto !== false;
+  const autoFrom = info.guideAutoFrom || today;
+  const modStart = (m) => hasStart ? addDaysYmd(guideWeekOne(start), (m.weeks[0] - 1) * 7) : '';
+  const skipped = new Set(info.guideSkipped || []);
+  const nextAuto = autoOn && guide ? guide.modules.find(m => modStart(m) > today && modStart(m) >= autoFrom && modStart(m) <= endYmd) : null;
+  const afterEnd = autoOn && guide ? guide.modules.filter(m => modStart(m) > endYmd) : [];
+  const [autoSaving, setAutoSaving] = useState(false);
+  const setAuto = async (on) => { setAutoSaving(true); try { await api('/guide/auto', { method: 'POST', body: JSON.stringify({ batchId, on }) }); notify(on ? 'Automatic publishing on' : 'Automatic publishing off', batch?.name || ''); await load(); onAssigned && onAssigned(); } catch (e) { toast.error(e.message); } setAutoSaving(false); };
+
+  const openAssign = (items) => {
+    if (!batch) return toast.error('Choose a batch first');
+    const rows = items.filter(it => !doneFor(it.code)).map(it => ({ code: it.code, title: it.title, kind: it.kind, points: it.points, on: true, dueDate: guideDueDate(batch, it.dueWeek, it.dueDay), dueTime: '21:00' }));
+    if (!rows.length) return toast.success('Everything here is already assigned to this batch');
+    setDlg({ rows });
+  };
+  const doAssign = async () => {
+    const items = dlg.rows.filter(r => r.on).map(r => ({ code: r.code, dueDate: r.dueDate, dueTime: r.dueTime }));
+    if (!items.length) return toast.error('Tick at least one');
+    if (items.some(i => !i.dueDate)) return toast.error('Every item needs a due date');
+    setSaving(true);
+    try {
+      const r = await api('/guide/assign', { method: 'POST', body: JSON.stringify({ batchId, items }) });
+      if (r.created?.length) notify(`${r.created.length} assigned to ${batch?.name || 'batch'}`, 'Students have been notified');
+      if (r.skipped?.length) toast.error(r.skipped.map(s => `${s.code}: ${s.reason}`).join(' · '));
+      setDlg(null); await load(); onAssigned && onAssigned();
+    } catch (e) { toast.error(e.message); }
+    setSaving(false);
+  };
+
+  if (!guide) return <div className="rounded-[26px] bg-white p-10 text-center text-sm font-bold text-[#6E6F76]"><span className="inline-block w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse mr-2" />Loading course plan…</div>;
+  const totalItems = guide.modules.reduce((n, m) => n + guideList(m).length, 0);
+  const doneItems = guide.modules.reduce((n, m) => n + guideList(m).filter(it => doneFor(it.code)).length, 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-[26px] bg-white p-5 flex flex-wrap items-center gap-4 justify-between">
+        <div className="min-w-0">
+          <div className="font-extrabold text-lg tracking-tight">Student Activity Guide</div>
+          <div className="text-sm text-[#5C5D64]">12 modules · press Assign and students get the full brief, steps, example and checklist.</div>
+        </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="text-right"><div className="text-[11px] font-bold text-[#84858C]">Assigned to this batch</div><div className="font-extrabold">{doneItems} / {totalItems}</div></div>
+          <Select value={batchId} onValueChange={setBatchId}><SelectTrigger className="w-72 max-w-full rounded-full bg-[#F7F6F3] border-0"><SelectValue placeholder="Choose batch" /></SelectTrigger><SelectContent>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>
+        </div>
+        {batch && (
+          <div className="w-full rounded-2xl bg-[#F7F6F3] p-4 flex items-start gap-4 flex-wrap">
+            <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${autoOn ? 'bg-[#1F8A5B] text-white' : 'bg-white text-[#84858C]'}`}><Zap className="w-5 h-5" /></span>
+            <div className="flex-1 min-w-[220px] text-sm">
+              <div className="font-extrabold">Automatic publishing {autoOn ? 'is on' : 'is off'}</div>
+              {!hasStart ? <div className="text-[#5C5D64]">Add a start date to this batch in Batches, then the assignments publish by themselves. Until then use Assign.</div>
+                : ended ? <div className="text-[#5C5D64]">This batch ended on {niceDate(endYmd)}{endImplied ? ' (no end date is set, so the course counts as 90 days from the start)' : ''}, so nothing publishes automatically. Use Assign if you still need something here.</div>
+                : autoOn ? <div className="text-[#5C5D64]">Batch starts {niceDate(start)}; guide week 1 is the week of {niceDay(guideWeekOne(start))}. Each module's assignments and weekly challenge publish on the Monday its week starts, are due that Saturday at 9 PM (the guide's Day 6), and students get a notification. {nextAuto ? <b className="text-[#17181C]">Next: {nextAuto.code} on {niceDay(modStart(nextAuto))}.</b> : 'All modules from here on are already published.'} Modules that began before {niceDate(autoFrom)} are left to you: use Assign.{afterEnd.length ? ` ${afterEnd.map(m => m.code).join(', ')} start${afterEnd.length === 1 ? 's' : ''} after the batch end date (${niceDate(endYmd)}), so ${afterEnd.length === 1 ? 'it does not publish by itself' : 'they do not publish by themselves'}: extend the end date in Batches or use Assign.` : ''}</div>
+                : <div className="text-[#5C5D64]">Nothing publishes by itself. Use Assign, or switch this on.</div>}
+            </div>
+            {hasStart && !ended && <div className="flex items-center gap-2 self-center"><span className="text-xs font-bold text-[#5C5D64]">{autoOn ? 'On' : 'Off'}</span><Switch checked={autoOn} disabled={autoSaving} onCheckedChange={setAuto} className="data-[state=checked]:bg-[#1F8A5B]" aria-label="Automatic publishing" /></div>}
+          </div>
+        )}
+      </div>
+
+      <button onClick={() => setShowRules(v => !v)} className="w-full rounded-[22px] bg-white px-5 py-3 flex items-center justify-between text-sm font-extrabold"><span className="flex items-center gap-2"><ListChecks className="w-4 h-4 text-[#EE5A28]" />Weekly rhythm & submission rules</span><ChevronDown className={`w-4 h-4 transition ${showRules ? 'rotate-180' : ''}`} /></button>
+      {showRules && (
+        <div className="rounded-[22px] bg-white p-5 grid md:grid-cols-2 gap-5 text-sm">
+          <div><GuideLabel>YOUR WEEK</GuideLabel><div className="space-y-1.5">{guide.rules.week.map(([d, t]) => <div key={d} className="flex gap-3"><span className="w-10 font-extrabold text-[#B53C14]">{d}</span><span className="text-[#3B3D45]">{t}</span></div>)}</div></div>
+          <div><GuideLabel>SUBMISSION RULES</GuideLabel><div className="space-y-1.5">{guide.rules.submission.map(([k, t]) => <div key={k}><b>{k}:</b> <span className="text-[#3B3D45]">{t}</span></div>)}</div><div className="mt-3 text-[#5C5D64]">{guide.rules.marks}</div></div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {guide.modules.map(m => { const items = guideList(m); const done = items.filter(it => doneFor(it.code)).length; const open = openMod === m.code; return (
+          <div key={m.code} className="rounded-[26px] bg-white overflow-hidden">
+            <div className="p-5 flex items-start gap-4 flex-wrap">
+              <button onClick={() => setOpenMod(open ? null : m.code)} className="flex items-start gap-4 text-left flex-1 min-w-[240px]">
+                <span className="w-14 h-14 rounded-2xl bg-[#17181C] text-white flex flex-col items-center justify-center flex-shrink-0"><span className="text-[15px] font-extrabold leading-none">{m.code}</span><span className="text-[9px] font-bold text-[#A9AAB1] mt-1">{m.week.replace('Weeks', 'Wk').replace('Week', 'Wk')}</span></span>
+                <span className="min-w-0"><span className="block font-extrabold text-[17px] tracking-tight">{m.title}</span><span className="block text-sm text-[#5C5D64] line-clamp-2 mt-0.5">{m.intro}</span><span className="block text-[11px] font-bold text-[#6E6F76] mt-1.5">{m.activities.length} activities · {m.assignments.length} assignments · 1 weekly challenge</span></span>
+              </button>
+              <div className="flex items-center gap-2 ml-auto">
+                {done < items.length && autoOn && modStart(m) > endYmd && <span className="text-[11px] font-extrabold rounded-full px-2.5 py-1 bg-[#FDE8E8] text-[#B42318]">After end date</span>}
+                {done < items.length && autoOn && modStart(m) > today && modStart(m) >= autoFrom && modStart(m) <= endYmd && <span className="text-[11px] font-extrabold rounded-full px-2.5 py-1 bg-[#E8F3EE] text-[#1F7A50] flex items-center gap-1"><Zap className="w-3 h-3" />Auto {niceDay(modStart(m))}</span>}
+                <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${done === items.length ? 'bg-[#E6F4EC] text-[#1F7A50]' : done ? 'bg-[#FFF3C4] text-[#7A5A00]' : 'bg-[#F2F1EE] text-[#5C5D64]'}`}>{done}/{items.length} assigned</span>
+                {done < items.length && <Button size="sm" onClick={() => openAssign(items)} className="rounded-full bg-[#EE5A28] hover:bg-[#D94A1A] text-white">Assign module</Button>}
+                <button onClick={() => setOpenMod(open ? null : m.code)} aria-label={open ? 'Close module' : 'Open module'} className="w-9 h-9 rounded-full bg-[#F7F6F3] flex items-center justify-center"><ChevronDown className={`w-4 h-4 transition ${open ? 'rotate-180' : ''}`} /></button>
+              </div>
+            </div>
+            {open && (
+              <div className="border-t border-[#F2F1EE] p-5 space-y-6 bg-[#FCFBF9]">
+                <div>
+                  <GuideLabel>ASSIGNMENTS & WEEKLY CHALLENGE</GuideLabel>
+                  <div className="space-y-2">
+                    {items.map(it => { const d = doneFor(it.code); const br = showBrief === it.code; return (
+                      <div key={it.code} className="rounded-2xl bg-white border border-[#ECEBE7]">
+                        <div className="p-4 flex items-center gap-3 flex-wrap">
+                          <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${it.kind === 'challenge' ? 'bg-[#17181C] text-amber-400' : 'bg-[#FFF3C4] text-[#7A5A00]'}`}>{it.kind === 'challenge' ? <Flag className="w-4 h-4" /> : <ClipboardList className="w-4 h-4" />}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-[15px] leading-snug">{it.kind === 'challenge' ? 'Weekly Challenge: ' : `${it.code}: `}{it.title}</div>
+                            <div className="text-[11px] font-bold text-[#6E6F76] mt-0.5">{it.kind === 'bonus' ? '+' : ''}{it.points} pts · Week {it.dueWeek}, Day {it.dueDay} · {it.submit}</div>
+                          </div>
+                          <button onClick={() => setShowBrief(br ? null : it.code)} className="text-xs font-extrabold text-[#5C5D64] hover:text-[#17181C] px-2">{br ? 'Hide brief' : 'View brief'}</button>
+                          {d ? <button onClick={() => onOpen(d.id, batchId)} className="text-[11px] font-extrabold rounded-full px-3 py-1.5 bg-[#E6F4EC] text-[#1F7A50] flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />Assigned · due {niceDate(d.dueDate)} · {d.submissionsCount || 0} submitted</button>
+                             : <>{skipped.has(it.code) && <span className="text-[11px] font-bold text-[#B42318]">Deleted earlier · won't auto-publish</span>}<Button size="sm" onClick={() => openAssign([it])} className="rounded-full bg-[#17181C] hover:bg-black text-white">Assign</Button></>}
+                        </div>
+                        {br && <div className="border-t border-[#F2F1EE] p-4"><GuideBrief a={{ batchName: batch?.name, brief: it.kind === 'challenge' ? { kind: 'challenge', module: m.code, moduleTitle: m.title, week: m.week, what: it.a.what, example: it.a.example, reward: it.a.reward, gu: '' } : { kind: it.kind, module: m.code, moduleTitle: m.title, week: m.week, key: it.a.key, make: it.a.make, steps: it.a.steps, example: it.a.example, checklist: it.a.checklist, submit: it.a.submit, due: it.a.due, gu: it.a.gu } }} user={null} /></div>}
+                      </div>
+                    ); })}
+                  </div>
+                </div>
+                <div>
+                  <GuideLabel>ACTIVITIES IN CLASS (FOR FACULTY)</GuideLabel>
+                  <div className="grid lg:grid-cols-2 gap-3">
+                    {m.activities.map(x => (
+                      <div key={x.no} className="rounded-2xl bg-white border border-[#ECEBE7] p-4 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2"><div className="font-bold text-[15px] leading-snug">Activity {x.no}: {x.title}</div></div>
+                        <div className="flex gap-2 flex-wrap text-[11px] font-bold"><span className="rounded-full bg-[#F2F1EE] px-2.5 py-1 flex items-center gap-1"><Users className="w-3 h-3" />{x.team}</span>{x.minutes && <span className="rounded-full bg-[#F2F1EE] px-2.5 py-1 flex items-center gap-1"><Timer className="w-3 h-3" />{x.minutes} min</span>}</div>
+                        <div className="text-sm text-[#3B3D45]">{x.what}</div>
+                        <ol className="list-decimal pl-5 space-y-1 text-sm text-[#3B3D45]">{x.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
+                        {x.example && <div className="text-[13px] rounded-xl bg-[#FFF8E6] p-3"><b>Example:</b> {x.example}</div>}
+                        {x.doneWhen && <div className="text-[13px] font-semibold text-[#1F7A50]">✓ Done when: {x.doneWhen}</div>}
+                        {x.gu && <div className="text-[13px] text-[#6E6F76]">{x.gu}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ); })}
+      </div>
+
+      <Dialog open={!!dlg} onOpenChange={(o) => !o && setDlg(null)}>
+        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Assign to {batch?.name || 'batch'}</DialogTitle><DialogDescription>Students get the full brief and a notification. You can edit or delete it later from Assignments.</DialogDescription></DialogHeader>
+          <div className="space-y-2">
+            {dlg?.rows.map((r, i) => (
+              <div key={r.code} className={`rounded-2xl border p-3 flex items-center gap-3 flex-wrap ${r.on ? 'border-[#EE5A28]/40 bg-[#FFF8F4]' : 'border-[#ECEBE7] opacity-60'}`}>
+                <button onClick={() => setDlg(d => ({ rows: d.rows.map((x, j) => j === i ? { ...x, on: !x.on } : x) }))} aria-label={r.on ? 'Leave out' : 'Include'} className="flex-shrink-0">{r.on ? <CheckSquare className="w-5 h-5 text-[#EE5A28]" /> : <Square className="w-5 h-5 text-[#84858C]" />}</button>
+                <div className="min-w-0 flex-1"><div className="font-bold text-sm leading-snug">{r.kind === 'challenge' ? 'Weekly Challenge: ' : `${r.code}: `}{r.title}</div><div className="text-[11px] font-bold text-[#6E6F76]">{r.kind === 'bonus' ? '+' : ''}{r.points} pts</div></div>
+                <Input type="date" value={r.dueDate} onChange={e => setDlg(d => ({ rows: d.rows.map((x, j) => j === i ? { ...x, dueDate: e.target.value } : x) }))} className="w-40 h-9" aria-label="Due date" />
+                <Input type="time" value={r.dueTime} onChange={e => setDlg(d => ({ rows: d.rows.map((x, j) => j === i ? { ...x, dueTime: e.target.value } : x) }))} className="w-28 h-9" aria-label="Due time" />
+              </div>
+            ))}
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setDlg(null)}>Cancel</Button><Button disabled={saving} onClick={doAssign} className="bg-[#EE5A28] hover:bg-[#D94A1A] text-white">{saving ? 'Assigning…' : `Assign ${dlg?.rows.filter(r => r.on).length || 0}`}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 function Assignments({ currentUser }) {
   const [assignments, setAssignments] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -3636,6 +3876,8 @@ function Assignments({ currentUser }) {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitForm, setSubmitForm] = useState({ files: [], links: [], notes: '' });
   const [grades, setGrades] = useState({});
+  const [mode, setMode] = useState('list'); // list | plan (Student Activity Guide)
+  const [ticks, setTicks] = useState({});
   const isAdmin = can(currentUser, 'assignments.manage');
   const isStudent = currentUser?.role === 'student';
 
@@ -3687,12 +3929,19 @@ function Assignments({ currentUser }) {
     setOpenA(a); setSubmissions([]); setGrades({});
     if (isAdmin) { try { const r = await api(`/assignments/${a.id}/submissions`); setSubmissions(r.submissions || []); } catch (e) { toast.error(e.message); } }
   };
-  const startSubmit = () => { const s = openA?.mySubmission; setSubmitForm({ files: s?.files || [], links: s?.links?.length ? s.links : (s?.fileUrl ? [{ url: s.fileUrl, label: '' }] : []), notes: s?.notes || '' }); setSubmitOpen(true); };
+  const openById = async (id, bId) => {
+    let a = assignments.find(x => x.id === id);
+    if (!a) { try { const r = await api(`/assignments?batchId=${bId}`); a = (r.assignments || []).find(x => x.id === id); } catch (e) { toast.error(e.message); } }
+    if (a) openDetail(a);
+  };
+  const startSubmit = () => { setTicks({}); const s = openA?.mySubmission; setSubmitForm({ files: s?.files || [], links: s?.links?.length ? s.links : (s?.fileUrl ? [{ url: s.fileUrl, label: '' }] : []), notes: s?.notes || '' }); setSubmitOpen(true); };
   const submitWork = async () => {
     const t = openA.submissionType || 'both';
     if (t === 'file' && !submitForm.files.length) return toast.error('Please attach at least one file');
     if (t === 'link' && !submitForm.links.length) return toast.error('Please add your work link');
     if (!submitForm.files.length && !submitForm.links.length && !submitForm.notes.trim()) return toast.error('Attach a file, add a link or write your answer');
+    const cl = openA.brief?.checklist || [];
+    if (cl.length && cl.some((_, i) => !ticks[i])) return toast.error('Tick every point in "Check before you submit" first');
     setSaving(true);
     try {
       await api(`/assignments/${openA.id}/submit`, { method: 'POST', body: JSON.stringify(submitForm) });
@@ -3707,7 +3956,9 @@ function Assignments({ currentUser }) {
     const gradeVal = g.grade !== undefined ? g.grade : (s.grade ?? '');
     const feedback = g.feedback !== undefined ? g.feedback : (s.feedback || '');
     if (gradeVal !== '' && (Number(gradeVal) < 0 || Number(gradeVal) > Number(openA.maxScore || 100))) return toast.error(`Grade must be between 0 and ${openA.maxScore}`);
-    try { await api('/assignments/grade', { method: 'POST', body: JSON.stringify({ submissionId: s.id, grade: gradeVal, feedback }) }); notify('Grade saved', s.studentName); openDetail(openA); load(); } catch (e) { toast.error(e.message); }
+    const cap = guideCapOf(openA, s, g.lateExcused);
+    if (gradeVal !== '' && openA.latePolicy && Number(gradeVal) > cap.max) toast(`Saved as ${cap.max}/${openA.maxScore}: max ${cap.pct}% because ${cap.why}`);
+    try { await api('/assignments/grade', { method: 'POST', body: JSON.stringify({ submissionId: s.id, grade: gradeVal, feedback, ...(g.lateExcused !== undefined ? { lateExcused: g.lateExcused } : {}) }) }); notify('Grade saved', s.studentName); openDetail(openA); load(); } catch (e) { toast.error(e.message); }
   };
 
   const visible = assignments.filter(a => {
@@ -3725,10 +3976,17 @@ function Assignments({ currentUser }) {
         <div><h1 className="text-3xl md:text-[40px] font-extrabold tracking-[-0.035em] leading-tight">{isStudent ? 'My Assignments' : 'Assignments'}</h1><p className="text-slate-500">{isStudent ? `${counts.pending || 0} to do · ${counts.submitted || 0} submitted · ${counts.graded || 0} graded` : `${assignments.length} assignments · ${assignments.reduce((a, x) => a + (x.submissionsCount || 0), 0)} submissions`}</p></div>
         <div className="flex gap-2 flex-wrap">
           {!isStudent && <Select value={batchFilter} onValueChange={setBatchFilter}><SelectTrigger className="w-48 rounded-full bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Batches</SelectItem>{batches.map(b => <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>)}</SelectContent></Select>}
-          {isAdmin && <Button onClick={openCreate} className="rounded-full bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Plus className="w-4 h-4 mr-1" /> New Assignment</Button>}
+          {isAdmin && mode === 'list' && <Button onClick={openCreate} className="rounded-full bg-[#EE5A28] hover:bg-[#D94A1A] text-white"><Plus className="w-4 h-4 mr-1" /> New Assignment</Button>}
         </div>
       </div>
 
+      {isAdmin && (
+        <div className="inline-flex bg-[#17181C] p-1 rounded-full">
+          {[['list', 'Assignments'], ['plan', 'Course plan (Activity Guide)']].map(([k, l]) => <button key={k} onClick={() => setMode(k)} className={`px-4 py-2 rounded-full text-xs font-extrabold transition ${mode === k ? 'bg-white text-[#17181C]' : 'text-[#C9CAD0] hover:text-white'}`}>{l}</button>)}
+        </div>
+      )}
+
+      {isAdmin && mode === 'plan' ? <CoursePlan batches={batches} defaultBatch={batchFilter} onAssigned={load} onOpen={openById} /> : (<>
       <div className="inline-flex bg-white p-1 rounded-full flex-wrap">
         {tabs.map(([k, l]) => <button key={k} onClick={() => setView(k)} className={`px-4 py-2 rounded-full text-xs font-extrabold transition ${view === k ? 'bg-[#17181C] text-white' : 'text-[#5C5D64] hover:text-[#17181C]'}`}>{l}{k !== 'all' && counts[k] !== undefined ? <span className="ml-1.5 opacity-70">{counts[k]}</span> : null}</button>)}
       </div>
@@ -3737,7 +3995,7 @@ function Assignments({ currentUser }) {
         {visible.map(a => { const st = isStudent ? statusOf(a) : null; const over = isOverdue(a); return (
           <button key={a.id} onClick={() => openDetail(a)} className="text-left rounded-[26px] bg-white p-5 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(23,24,28,0.35)] transition flex flex-col gap-3">
             <div className="flex items-start justify-between gap-3">
-              <span className="w-11 h-11 rounded-2xl bg-[#FFF3C4] text-[#7A5A00] flex items-center justify-center flex-shrink-0"><ClipboardList className="w-5 h-5" /></span>
+              <span className={`w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 ${a.brief?.kind === 'challenge' ? 'bg-[#17181C] text-amber-400' : 'bg-[#FFF3C4] text-[#7A5A00]'}`}>{a.brief?.kind === 'challenge' ? <Flag className="w-5 h-5" /> : <ClipboardList className="w-5 h-5" />}</span>
               {st ? <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${st.cls}`}>{st.label}</span> : <span className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 ${over ? 'bg-[#F2F1EE] text-[#6E6F76]' : 'bg-[#E6F4EC] text-[#1F7A50]'}`}>{over ? 'Closed' : 'Open'}</span>}
             </div>
             <div className="min-w-0"><div className="font-extrabold text-[17px] tracking-tight line-clamp-2">{a.title}</div><div className="text-xs text-[#6E6F76] mt-1 font-semibold">{a.batchName || '—'}{a.createdByName ? ` · by ${a.createdByName}` : ''}</div></div>
@@ -3750,8 +4008,9 @@ function Assignments({ currentUser }) {
             </div>
           </button>
         ); })}
-        {!visible.length && <div className="md:col-span-2 xl:col-span-3 rounded-[26px] bg-white text-center py-14 text-slate-400"><ClipboardList className="w-12 h-12 mx-auto mb-3 opacity-30" /><div className="font-bold">{assignments.length ? 'Nothing here' : 'No assignments yet'}</div></div>}
+        {!visible.length && <div className="md:col-span-2 xl:col-span-3 rounded-[26px] bg-white text-center py-14 text-slate-400"><ClipboardList className="w-12 h-12 mx-auto mb-3 opacity-30" /><div className="font-bold">{assignments.length ? 'Nothing here' : 'No assignments yet'}</div>{isAdmin && !assignments.length && <button onClick={() => setMode('plan')} className="mt-3 text-sm font-extrabold text-[#EE5A28]">Assign from the Activity Guide →</button>}</div>}
       </div>
+      </>)}
 
       {/* CREATE / EDIT */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
@@ -3795,11 +4054,15 @@ function Assignments({ currentUser }) {
                 <span className="rounded-full bg-white/10 px-3 py-1.5">{openA.maxScore} points</span>
                 <span className="rounded-full bg-white/10 px-3 py-1.5">Submit: {subTypeLabel[openA.submissionType || 'both']}</span>
                 {openA.allowLate === false && <span className="rounded-full bg-[#D64545] px-3 py-1.5">No late submissions</span>}
+                {openA.brief?.kind === 'bonus' && <span className="rounded-full bg-[#EE5A28] px-3 py-1.5">Bonus</span>}
+                {openA.brief?.kind === 'challenge' && <span className="rounded-full bg-amber-400 text-[#17181C] px-3 py-1.5">Weekly challenge</span>}
               </div>
             </div>
             <div className="p-6 space-y-5">
+              {openA.brief ? <GuideBrief a={openA} user={currentUser} /> : (<>
               {openA.description && <div className="text-[15px] text-[#3B3D45] whitespace-pre-wrap">{openA.description}</div>}
               {openA.instructions && <div><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">INSTRUCTIONS</div><div className="rounded-2xl bg-[#F7F6F3] p-4 text-sm whitespace-pre-wrap leading-relaxed">{openA.instructions}</div></div>}
+              </>)}
               {((openA.attachments?.length || 0) > 0 || (openA.links?.length || 0) > 0) && (
                 <div><div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">RESOURCES</div><div className="space-y-2"><AttachmentList files={openA.attachments} /><LinkList links={openA.links} /></div></div>
               )}
@@ -3812,6 +4075,7 @@ function Assignments({ currentUser }) {
                     <AttachmentList files={openA.mySubmission.files} />
                     <LinkList links={openA.mySubmission.links?.length ? openA.mySubmission.links : (openA.mySubmission.fileUrl ? [{ url: openA.mySubmission.fileUrl, label: '' }] : [])} />
                     {openA.mySubmission.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-white p-3">{openA.mySubmission.notes}</div>}
+                    {openA.mySubmission.capReason && openA.mySubmission.grade !== null && openA.mySubmission.grade !== undefined && <div className="text-xs font-bold text-[#7A5A00]">Max {openA.mySubmission.capPercent}% of points because: {openA.mySubmission.capReason}</div>}
                     {openA.mySubmission.feedback && <div className="text-sm rounded-xl bg-white p-3 border-l-4 border-[#EE5A28]"><b>Faculty feedback:</b> {openA.mySubmission.feedback}</div>}
                     {!(isOverdue(openA) && openA.allowLate === false) && <Button size="sm" variant="outline" onClick={startSubmit}><RotateCcw className="w-3.5 h-3.5 mr-1" /> Edit / resubmit</Button>}
                   </div>
@@ -3835,8 +4099,14 @@ function Assignments({ currentUser }) {
                         <AttachmentList files={s.files} compact />
                         <LinkList links={s.links?.length ? s.links : (s.fileUrl ? [{ url: s.fileUrl, label: '' }] : [])} />
                         {s.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-[#F7F6F3] p-3">{s.notes}</div>}
+                        {openA.latePolicy && (() => { const cap = guideCapOf(openA, s, g.lateExcused); const veryLate = s.late && (Number(s.lateHours) || 0) > openA.latePolicy.graceDays * 24; return (
+                          <div className="flex items-center gap-2 flex-wrap text-xs">
+                            {cap.pct < 100 ? <span className="rounded-full bg-[#FFF3C4] text-[#7A5A00] font-extrabold px-2.5 py-1">Max {cap.max}/{openA.maxScore} ({cap.pct}%): {cap.why}</span> : <span className="rounded-full bg-[#E6F4EC] text-[#1F7A50] font-extrabold px-2.5 py-1">Full marks possible</span>}
+                            {veryLate && <label className="flex items-center gap-2 font-bold text-[#5C5D64]"><Switch checked={g.lateExcused !== undefined ? g.lateExcused : !!s.lateExcused} onCheckedChange={v => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], lateExcused: v } }))} className="data-[state=checked]:bg-[#1F8A5B]" />Mentor allows (count as up to 2 days late)</label>}
+                            {s.rawGrade !== undefined && s.grade !== null && s.rawGrade > s.grade && <span className="text-[#6E6F76]">Entered {s.rawGrade} → {s.grade} after the rule</span>}
+                          </div>); })()}
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Input type="number" min="0" max={openA.maxScore} placeholder={`Grade / ${openA.maxScore}`} value={g.grade !== undefined ? g.grade : (s.grade ?? '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], grade: e.target.value } }))} className="w-28 h-9" />
+                          <Input type="number" min="0" max={openA.maxScore} placeholder={`Grade / ${openA.latePolicy ? guideCapOf(openA, s, g.lateExcused).max : openA.maxScore}`} value={g.grade !== undefined ? g.grade : (s.grade ?? '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], grade: e.target.value } }))} className="w-28 h-9" />
                           <Input placeholder="Feedback for the student" value={g.feedback !== undefined ? g.feedback : (s.feedback || '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], feedback: e.target.value } }))} className="h-9 flex-1 min-w-[180px]" />
                           <Button size="sm" onClick={() => saveGrade(s)} className="bg-[#17181C] text-white h-9">Save</Button>
                         </div>
@@ -3858,6 +4128,13 @@ function Assignments({ currentUser }) {
           <div className="space-y-4">
             {(openA?.submissionType || 'both') !== 'link' && <Field label={`Files${openA?.submissionType === 'file' ? ' *' : ''}`} full><FilePicker value={submitForm.files} onChange={v => setSubmitForm(f => ({ ...f, files: v }))} purpose="submission" /></Field>}
             {(openA?.submissionType || 'both') !== 'file' && <Field label={`Links${openA?.submissionType === 'link' ? ' *' : ''} (Google Drive, Canva, Figma, website…)`} full><LinkEditor value={submitForm.links} onChange={v => setSubmitForm(f => ({ ...f, links: v }))} /></Field>}
+            {!!openA?.brief?.checklist?.length && (
+              <div className="col-span-2 rounded-2xl bg-[#F7F6F3] p-3">
+                <div className="text-[11px] font-extrabold tracking-[0.16em] text-[#84858C] mb-2">CHECK BEFORE YOU SUBMIT</div>
+                <div className="space-y-1.5">{openA.brief.checklist.map((c, i) => <button key={i} type="button" onClick={() => setTicks(t => ({ ...t, [i]: !t[i] }))} className="w-full flex items-start gap-2 text-left text-sm rounded-xl bg-white px-3 py-2">{ticks[i] ? <CheckSquare className="w-4 h-4 text-[#1F8A5B] flex-shrink-0 mt-0.5" /> : <Square className="w-4 h-4 text-[#84858C] flex-shrink-0 mt-0.5" />}<span>{c}</span></button>)}</div>
+                <div className="text-xs text-[#6E6F76] mt-2">File name: <span className="font-mono">{guideFileName(openA, currentUser)}</span></div>
+              </div>
+            )}
             <Field label="Answer / notes for your faculty" full><Textarea rows={4} value={submitForm.notes} onChange={e => setSubmitForm(f => ({ ...f, notes: e.target.value }))} placeholder="Write your answer or explain your work…" /></Field>
             {openA && isOverdue(openA) && <div className="text-xs font-bold rounded-xl bg-[#FFF3C4] text-[#7A5A00] p-3">The due date has passed — this will be marked as a late submission.</div>}
           </div>
