@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
 import { renderCertificate } from '@/lib/certificate/render';
+import GUIDE from '@/lib/guide/guide.json';
 import { notify, getVapid, studentsOfBatches, studentsOfCourse, allUsers, staffOfBatch, groupAudience, feeReminders, assignmentReminders } from '@/lib/notifications';
 import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
@@ -206,6 +207,92 @@ function todayIST() {
   return new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+// ---- Student Activity Guide: every assignment and weekly challenge, ready for faculty to assign with one button ----
+function guideItems() {
+  const out = [];
+  for (const m of GUIDE.modules) {
+    for (const a of m.assignments) out.push({ code: a.code, kind: a.bonus ? 'bonus' : 'assignment', module: m, item: a, points: a.points || 0, dueWeek: a.dueWeek, dueDay: a.dueDay });
+    if (m.challenge) {
+      const pts = Math.max(0, ...(String(m.challenge.reward).match(/(\d+)\s*pts/gi) || []).map(x => parseInt(x, 10)));
+      out.push({ code: `${m.code}-CH`, kind: 'challenge', module: m, item: m.challenge, points: pts || 10, dueWeek: m.weeks[m.weeks.length - 1], dueDay: 6 });
+    }
+  }
+  return out;
+}
+function guideAssignmentFields(g) {
+  const { module: m, item: a, kind } = g;
+  const brief = { kind, code: g.code, module: m.code, moduleTitle: m.title, week: m.week, gu: a.gu || '' };
+  if (kind === 'challenge') {
+    Object.assign(brief, { what: a.what, example: a.example, reward: a.reward });
+    return { title: `${m.code} Weekly Challenge: ${a.title}`, description: a.what, instructions: [a.example && `Example: ${a.example}`, a.reward && `Reward: ${a.reward}`].filter(Boolean).join('\n'), maxScore: g.points, submissionType: 'both', brief };
+  }
+  Object.assign(brief, { key: a.key, make: a.make, steps: a.steps, example: a.example, checklist: a.checklist, submit: a.submit, bonus: !!a.bonus, due: a.due });
+  return {
+    title: `${a.code}: ${a.title}`, description: a.make,
+    instructions: [...a.steps.map((x, i) => `${i + 1}. ${x}`), a.example && `\nExample: ${a.example}`].filter(Boolean).join('\n'),
+    maxScore: g.points, submissionType: a.submitType === 'link' ? 'link' : 'both', brief,
+  };
+}
+
+const addDaysYmd = (ymd, n) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const nextSaturdayYmd = (today) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + ((6 - d.getUTCDay() + 7) % 7 || 7)); return d.toISOString().slice(0, 10); };
+// Guide weeks run Monday to Saturday. Week 1 starts on the batch start date if that is a Monday, otherwise on the next Monday.
+const guideWeekOne = (start) => { const d = new Date(`${start}T00:00:00Z`); return addDaysYmd(start, (8 - d.getUTCDay()) % 7); };
+const guideModuleStart = (start, m) => addDaysYmd(guideWeekOne(start), (m.weeks[0] - 1) * 7);
+const guideDefaultDue = (start, g, today) => { const d = addDaysYmd(guideWeekOne(start), (g.dueWeek - 1) * 7 + (g.dueDay - 1)); return d < today ? nextSaturdayYmd(today) : d; };
+function newGuideAssignment(g, batch, dueDate, dueTime, by) {
+  return {
+    id: uuidv4(), ...guideAssignmentFields(g), guideCode: g.code, batchId: batch.id, batchName: batch.name || '', dueDate, dueTime: dueTime || '21:00',
+    allowLate: true, latePolicy: { graceDays: 2, maxPercent: 80, redoPercent: 90 },
+    attachments: [], links: [], createdBy: by.id, createdByName: by.name, createdAt: new Date().toISOString(), ...(by.auto ? { autoPublished: true } : {}),
+  };
+}
+// Automation: every batch with a start date gets each module's assignments and weekly challenge on the Monday its week starts,
+// due on the guide's day (Day 6 = Saturday) at 9 PM. Modules that began before automation was switched on for the batch are left to faculty.
+async function autoPublishGuide(db, force = false) {
+  const now = Date.now();
+  if (global.__guideAutoRunning || (!force && global.__guideAutoAt && now - global.__guideAutoAt < 10 * 60 * 1000)) return;
+  global.__guideAutoRunning = true; global.__guideAutoAt = now;
+  try {
+    const today = todayIST();
+    const items = guideItems();
+    const batches = await db.collection('batches').find({}).toArray();
+    for (const b of batches) {
+      const start = String(b.startDate || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || b.guideAuto === false) continue;
+      // A batch without an end date counts as a 90-day course (the guide's length)
+      const end = /^\d{4}-\d{2}-\d{2}$/.test(String(b.endDate || '').slice(0, 10)) ? String(b.endDate).slice(0, 10) : addDaysYmd(start, 90);
+      if (end < today) continue;
+      let from = b.guideAutoFrom;
+      if (!from) { from = today; await db.collection('batches').updateOne({ id: b.id }, { $set: { guideAuto: true, guideAutoFrom: from } }); }
+      const skip = new Set(b.guideSkipped || []);
+      const created = [];
+      for (const m of GUIDE.modules) {
+        const ms = guideModuleStart(start, m);
+        if (ms > today || ms < from || ms > end) continue;
+        for (const g of items.filter(x => x.module.code === m.code)) {
+          if (skip.has(g.code) || await db.collection('assignments').findOne({ guideCode: g.code, batchId: b.id })) continue;
+          const a = newGuideAssignment(g, b, guideDefaultDue(start, g, today), '21:00', { id: 'system', name: 'Auto (Activity Guide)', auto: true });
+          await db.collection('assignments').insertOne(a); created.push(a);
+        }
+      }
+      if (created.length) {
+        await safeNotify(async () => notify(db, await studentsOfBatches(db, [b.id]), { type: 'assignment', title: created.length === 1 ? `New: ${short(created[0].title, 70)}` : `${created.length} new assignments this week`, body: `${short(created.map(c => c.guideCode).join(', '), 100)} · due ${created[0].dueDate} 9 PM`, page: 'assignments', refId: created[0].id }));
+        await safeNotify(async () => notify(db, [...new Set([b.facultyId, ...(await staffOfBatch(db, b.id))].filter(Boolean))], { type: 'assignment', title: `${b.name}: ${created.length} assignment(s) published automatically`, body: short(created.map(c => c.guideCode).join(', '), 120), page: 'assignments', refId: created[0].id }));
+      }
+    }
+  } finally { global.__guideAutoRunning = false; }
+}
+// Guide marks rules: late up to graceDays = max maxPercent, later = 0 unless faculty allows it; a redo after marks = max redoPercent.
+function guideCap(asg, sub) {
+  if (!asg?.latePolicy || !sub) return { pct: 100, why: '' };
+  const lp = asg.latePolicy; let pct = 100, why = [];
+  const hrs = Number(sub.lateHours) || 0;
+  if (sub.late) { if (hrs <= lp.graceDays * 24 || sub.lateExcused) { pct = Math.min(pct, lp.maxPercent); why.push(sub.lateExcused && hrs > lp.graceDays * 24 ? 'late, allowed by mentor' : `late ${Math.max(1, Math.ceil(hrs / 24))} day(s)`); } else { pct = 0; why.push(`more than ${lp.graceDays} days late`); } }
+  if (sub.redo) { pct = Math.min(pct, lp.redoPercent || 90); why.push('redo'); }
+  return { pct, why: why.join(' + ') };
+}
+
 function buildInstallments(total, count, startDate) {
   if (!startDate) startDate = todayIST();
   const n = Math.max(1, Math.min(24, Number(count) || 1));
@@ -298,6 +385,7 @@ export async function GET(request, { params }) {
 
     // NOTIFICATIONS (bell)
     if (route === 'notifications') {
+      await safeNotify(() => autoPublishGuide(db));
       if (ctx.me.role === 'student') { await safeNotify(() => feeReminders(db, ctx.me)); await safeNotify(() => assignmentReminders(db, ctx.me)); }
       const limit = Math.min(100, Number(new URL(request.url).searchParams.get('limit')) || 40);
       const items = await db.collection('notifications').find({ userId: ctx.me.id }, { projection: { _id: 0, key: 0 } }).sort({ createdAt: -1 }).limit(limit).toArray();
@@ -832,6 +920,19 @@ export async function GET(request, { params }) {
       if (asg && !ctx.inScope(asg.batchId)) return forbidden();
       const subs = await db.collection('submissions').find({ assignmentId: p[1] }, { projection: { _id: 0 } }).sort({ submittedAt: -1 }).toArray();
       return ok({ submissions: subs });
+    }
+
+    // The Activity Guide for faculty and admins, with what is already assigned to each batch
+    if (route === 'guide') {
+      if (!can('assignments.manage')) return forbidden();
+      await safeNotify(() => autoPublishGuide(db, true));
+      const filter = { guideCode: { $exists: true } };
+      if (ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
+      const assigned = await db.collection('assignments').find(filter, { projection: { _id: 0, id: 1, guideCode: 1, batchId: 1, batchName: 1, dueDate: 1, dueTime: 1 } }).toArray();
+      for (const a of assigned) a.submissionsCount = await db.collection('submissions').countDocuments({ assignmentId: a.id });
+      const bf = ctx.limitBatches ? { id: { $in: ctx.limitBatches } } : {};
+      const autoInfo = (await db.collection('batches').find(bf, { projection: { _id: 0, id: 1, startDate: 1, endDate: 1, guideAuto: 1, guideAutoFrom: 1, guideSkipped: 1 } }).toArray());
+      return ok({ guide: GUIDE, assigned, autoInfo, today: todayIST() });
     }
 
     if (route === 'assignments/my') {
@@ -1457,6 +1558,53 @@ export async function POST(request, { params }) {
       return ok({ assignment: safe });
     }
 
+    // Switch the automatic publishing on or off for one batch
+    if (route === 'guide/auto') {
+      if (!can('assignments.manage')) return forbidden();
+      const body = await request.json();
+      if (!body.batchId || !ctx.inScope(body.batchId)) return forbidden();
+      const b = await db.collection('batches').findOne({ id: body.batchId });
+      if (!b) return err('Batch not found', 404);
+      const on = !!body.on;
+      await db.collection('batches').updateOne({ id: b.id }, { $set: on ? { guideAuto: true, guideAutoFrom: b.guideAuto === false || !b.guideAutoFrom ? todayIST() : b.guideAutoFrom } : { guideAuto: false } });
+      if (on) await safeNotify(() => autoPublishGuide(db, true));
+      return ok({ success: true });
+    }
+
+    // One button: put guide assignments / weekly challenges into a batch with the full brief
+    if (route === 'guide/assign') {
+      if (!can('assignments.manage')) return forbidden();
+      const me = ctx.me;
+      const body = await request.json();
+      if (!body.batchId) return err('Choose a batch');
+      if (!ctx.inScope(body.batchId)) return err('You can only assign to your own batches', 403);
+      const batch = await db.collection('batches').findOne({ id: body.batchId });
+      if (!batch) return err('Batch not found', 404);
+      const items = Array.isArray(body.items) ? body.items.slice(0, 60) : [];
+      if (!items.length) return err('Choose at least one assignment');
+      const all = new Map(guideItems().map(g => [g.code, g]));
+      const created = [], skipped = [];
+      for (const it of items) {
+        const g = all.get(String(it.code || ''));
+        if (!g) { skipped.push({ code: it.code, reason: 'Not in the guide' }); continue; }
+        const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.dueDate || '')) ? it.dueDate : '';
+        const dueTime = /^\d{2}:\d{2}$/.test(String(it.dueTime || '')) ? it.dueTime : '21:00';
+        if (!dueDate) { skipped.push({ code: g.code, reason: 'Due date missing' }); continue; }
+        if (await db.collection('assignments').findOne({ guideCode: g.code, batchId: batch.id })) { skipped.push({ code: g.code, reason: 'Already assigned to this batch' }); continue; }
+        const a = newGuideAssignment(g, batch, dueDate, dueTime, me);
+        await db.collection('assignments').insertOne(a);
+        await db.collection('batches').updateOne({ id: batch.id }, { $pull: { guideSkipped: g.code } });
+        const { _id, ...safe } = a; created.push(safe);
+      }
+      if (created.length) {
+        const first = created[0];
+        await safeNotify(async () => notify(db, await studentsOfBatches(db, [batch.id]), created.length === 1
+          ? { type: 'assignment', title: `New ${first.brief.kind === 'challenge' ? 'challenge' : 'assignment'}: ${short(first.title, 70)}`, body: `Due ${first.dueDate} ${first.dueTime} · ${first.maxScore} points · by ${me.name}`, page: 'assignments', refId: first.id, actor: me }
+          : { type: 'assignment', title: `${created.length} new assignments`, body: `${short(created.map(c => c.guideCode).join(', '), 120)} · by ${me.name}`, page: 'assignments', refId: first.id, actor: me }));
+      }
+      return ok({ created, skipped });
+    }
+
     if (p[0] === 'assignments' && p[1] && p[2] === 'submit') {
       const me = ctx.me;
       const asg = await db.collection('assignments').findOne({ id: p[1] });
@@ -1469,14 +1617,16 @@ export async function POST(request, { params }) {
       if (!files.length && !links.length && !notes.trim()) return err('Attach a file, add a link or write your answer');
       const deadline = asg.dueDate ? new Date(`${asg.dueDate}T${asg.dueTime || '23:59'}:00+05:30`) : null;
       const late = !!deadline && !isNaN(deadline) && Date.now() > deadline.getTime();
+      const lateHours = late ? Math.round((Date.now() - deadline.getTime()) / 36e5 * 10) / 10 : 0;
       if (late && asg.allowLate === false) return err('The deadline has passed — late submissions are closed for this assignment');
       const fileUrl = links[0]?.url || '';
       const existing = await db.collection('submissions').findOne({ assignmentId: p[1], studentId: me.id });
       const now = new Date().toISOString();
       if (existing) {
-        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, submittedAt: now, grade: null, feedback: '', resubmitted: true }, $inc: { attempts: 1 } });
+        const redo = existing.redo || (existing.grade !== null && existing.grade !== undefined);
+        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, lateHours, submittedAt: now, grade: null, feedback: '', resubmitted: true, redo, ...(redo && existing.grade !== null && existing.grade !== undefined ? { previousGrade: existing.grade } : {}) }, $inc: { attempts: 1 } });
       } else {
-        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, attempts: 1, submittedAt: now, grade: null, feedback: '' });
+        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, lateHours, attempts: 1, submittedAt: now, grade: null, feedback: '' });
         await awardXP(db, me.id, 'assignment_submit');
       }
       await safeNotify(async () => notify(db, [asg.createdBy, ...(await staffOfBatch(db, asg.batchId))], { type: 'submission', title: `${me.name} ${existing ? 'resubmitted' : 'submitted'}: ${short(asg.title, 60)}`, body: `${asg.batchName || ''}${late ? ' · late' : ''}${files.length ? ` · ${files.length} file(s)` : ''}`, page: 'assignments', refId: asg.id, actor: me }));
@@ -1485,13 +1635,21 @@ export async function POST(request, { params }) {
 
     if (p[0] === 'assignments' && p[1] === 'grade') {
       if (!can('assignments.manage')) return forbidden();
-      const { submissionId, grade, feedback } = await request.json();
-      if (ctx.limitBatches) {
-        const sub = await db.collection('submissions').findOne({ id: submissionId });
-        const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
-        if (!asg || !ctx.inScope(asg.batchId)) return forbidden();
+      const { submissionId, grade, feedback, lateExcused } = await request.json();
+      const sub0 = await db.collection('submissions').findOne({ id: submissionId });
+      const asg0 = sub0 ? await db.collection('assignments').findOne({ id: sub0.assignmentId }) : null;
+      if (!sub0 || !asg0) return err('Submission not found', 404);
+      if (ctx.limitBatches && !ctx.inScope(asg0.batchId)) return forbidden();
+      const set = { feedback, gradedAt: new Date().toISOString(), gradedBy: ctx.me.name };
+      if (lateExcused !== undefined) { set.lateExcused = !!lateExcused; sub0.lateExcused = !!lateExcused; }
+      if (grade === '' || grade === null || grade === undefined) set.grade = null;
+      else {
+        const raw = Math.max(0, Number(grade) || 0);
+        const cap = guideCap(asg0, sub0);
+        const max = Math.round((Number(asg0.maxScore) || 100) * cap.pct / 10) / 10;
+        set.rawGrade = raw; set.grade = Math.min(raw, max); set.capPercent = cap.pct; set.capReason = cap.pct < 100 ? cap.why : '';
       }
-      await db.collection('submissions').updateOne({ id: submissionId }, { $set: { grade: grade === '' || grade === null || grade === undefined ? null : Number(grade), feedback, gradedAt: new Date().toISOString(), gradedBy: ctx.me.name } });
+      await db.collection('submissions').updateOne({ id: submissionId }, { $set: set });
       await safeNotify(async () => {
         const sub = await db.collection('submissions').findOne({ id: submissionId });
         const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
@@ -1871,6 +2029,8 @@ export async function DELETE(request, { params }) {
     if (p[0] === 'assignments' && p[1]) {
       if (!can('assignments.manage')) return forbidden();
       if (ctx.limitBatches) { const asg = await db.collection('assignments').findOne({ id: p[1] }); if (!asg || !ctx.inScope(asg.batchId)) return forbidden(); }
+      const gone = await db.collection('assignments').findOne({ id: p[1] });
+      if (gone?.guideCode) await db.collection('batches').updateOne({ id: gone.batchId }, { $addToSet: { guideSkipped: gone.guideCode } });
       await db.collection('assignments').deleteOne({ id: p[1] }); await db.collection('submissions').deleteMany({ assignmentId: p[1] }); return ok({ success: true }); }
     if (p[0] === 'lms') {
       if (!can('lms.manage')) return forbidden();
