@@ -5,6 +5,7 @@ import { getDb } from '@/lib/mongodb';
 import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/lib/auth';
 import { renderCertificate } from '@/lib/certificate/render';
 import GUIDE from '@/lib/guide/guide.json';
+import { formFor, checkAnswers, cleanAnswers } from '@/lib/guide/forms';
 import { notify, getVapid, studentsOfBatches, studentsOfCourse, allUsers, staffOfBatch, groupAudience, feeReminders, assignmentReminders } from '@/lib/notifications';
 import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
@@ -240,6 +241,13 @@ function newGuideAssignment(g, batch, dueDate, dueTime, by) {
     allowLate: true, latePolicy: { graceDays: 2, maxPercent: 80, redoPercent: 90 },
     attachments: [], links: [], createdBy: by.id, createdByName: by.name, createdAt: new Date().toISOString(),
   };
+}
+// Form answers from a student: known fields only; every screenshot must be the student's own upload
+async function cleanFormPayload(db, ctx, code, raw) {
+  const { answers, images } = cleanAnswers(code, raw);
+  const files = [];
+  for (const k of Object.keys(images)) { answers[k] = await cleanAttachments(db, ctx, images[k]); files.push(...answers[k]); }
+  return { answers, files: files.filter((f, i) => files.findIndex(x => x.id === f.id) === i) };
 }
 // Guide marks rules: late up to graceDays = max maxPercent, later = 0 unless faculty allows it; a redo after marks = max redoPercent.
 function guideCap(asg, sub) {
@@ -887,6 +895,12 @@ export async function GET(request, { params }) {
       const assigned = await db.collection('assignments').find(filter, { projection: { _id: 0, id: 1, guideCode: 1, batchId: 1, batchName: 1, dueDate: 1, dueTime: 1 } }).toArray();
       for (const a of assigned) a.submissionsCount = await db.collection('submissions').countDocuments({ assignmentId: a.id });
       return ok({ guide: GUIDE, assigned, today: todayIST() });
+    }
+
+    // A student's saved draft of an assignment form
+    if (p[0] === 'assignments' && p[1] && p[2] === 'draft') {
+      const draft = await db.collection('drafts').findOne({ assignmentId: p[1], studentId: ctx.me.id }, { projection: { _id: 0 } });
+      return ok({ draft: draft || null });
     }
 
     if (route === 'assignments/my') {
@@ -1545,16 +1559,37 @@ export async function POST(request, { params }) {
       return ok({ created, skipped });
     }
 
+    // Autosave of an assignment form while the student works
+    if (p[0] === 'assignments' && p[1] && p[2] === 'draft') {
+      const me = ctx.me;
+      const asg = await db.collection('assignments').findOne({ id: p[1] });
+      if (!asg) return err('Assignment not found', 404);
+      if (me.role !== 'student' || asg.batchId !== me.batchId) return forbidden();
+      if (!asg.guideCode || !formFor(asg.guideCode)) return err('This assignment has no form');
+      const body = await request.json().catch(() => ({}));
+      const c = await cleanFormPayload(db, ctx, asg.guideCode, body.answers);
+      const now = new Date().toISOString();
+      await db.collection('drafts').updateOne({ assignmentId: asg.id, studentId: me.id }, { $set: { assignmentId: asg.id, studentId: me.id, answers: c.answers, files: c.files, updatedAt: now } }, { upsert: true });
+      return ok({ savedAt: now });
+    }
+
     if (p[0] === 'assignments' && p[1] && p[2] === 'submit') {
       const me = ctx.me;
       const asg = await db.collection('assignments').findOne({ id: p[1] });
       if (!asg) return err('Assignment not found', 404);
       if (me.role === 'student' && asg.batchId !== me.batchId) return forbidden();
       const sb = await request.json();
-      const files = await cleanAttachments(db, ctx, sb.files);
+      let formAnswers = null, formChecks = null, formFiles = [];
+      if (asg.guideCode && formFor(asg.guideCode) && sb.answers) {
+        const c = await cleanFormPayload(db, ctx, asg.guideCode, sb.answers);
+        const { missing, checks } = checkAnswers(asg.guideCode, c.answers);
+        if (missing.length) return err(`Fill these first: ${missing.join(', ')}`);
+        formAnswers = c.answers; formChecks = checks; formFiles = c.files;
+      }
+      const files = [...(await cleanAttachments(db, ctx, sb.files)), ...formFiles];
       const links = cleanLinks([...(Array.isArray(sb.links) ? sb.links : []), ...(sb.fileUrl ? [sb.fileUrl] : [])]);
       const notes = String(sb.notes || '').slice(0, 5000);
-      if (!files.length && !links.length && !notes.trim()) return err('Attach a file, add a link or write your answer');
+      if (!formAnswers && !files.length && !links.length && !notes.trim()) return err('Attach a file, add a link or write your answer');
       const deadline = asg.dueDate ? new Date(`${asg.dueDate}T${asg.dueTime || '23:59'}:00+05:30`) : null;
       const late = !!deadline && !isNaN(deadline) && Date.now() > deadline.getTime();
       const lateHours = late ? Math.round((Date.now() - deadline.getTime()) / 36e5 * 10) / 10 : 0;
@@ -1564,9 +1599,9 @@ export async function POST(request, { params }) {
       const now = new Date().toISOString();
       if (existing) {
         const redo = existing.redo || (existing.grade !== null && existing.grade !== undefined);
-        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, lateHours, submittedAt: now, grade: null, feedback: '', resubmitted: true, redo, ...(redo && existing.grade !== null && existing.grade !== undefined ? { previousGrade: existing.grade } : {}) }, $inc: { attempts: 1 } });
+        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, lateHours, submittedAt: now, grade: null, feedback: '', resubmitted: true, redo, ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}), ...(redo && existing.grade !== null && existing.grade !== undefined ? { previousGrade: existing.grade } : {}) }, $inc: { attempts: 1 } });
       } else {
-        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, lateHours, attempts: 1, submittedAt: now, grade: null, feedback: '' });
+        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, lateHours, attempts: 1, submittedAt: now, grade: null, feedback: '', ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}) });
         await awardXP(db, me.id, 'assignment_submit');
       }
       await safeNotify(async () => notify(db, [asg.createdBy, ...(await staffOfBatch(db, asg.batchId))], { type: 'submission', title: `${me.name} ${existing ? 'resubmitted' : 'submitted'}: ${short(asg.title, 60)}`, body: `${asg.batchName || ''}${late ? ' · late' : ''}${files.length ? ` · ${files.length} file(s)` : ''}`, page: 'assignments', refId: asg.id, actor: me }));
@@ -1985,7 +2020,8 @@ export async function DELETE(request, { params }) {
         const fid = String(f._id);
         const used = await db.collection('assignments').countDocuments({ 'attachments.id': fid })
           || await db.collection('submissions').countDocuments({ 'files.id': fid })
-          || await db.collection('posts').countDocuments({ 'attachments.id': fid });
+          || await db.collection('posts').countDocuments({ 'attachments.id': fid })
+          || await db.collection('drafts').countDocuments({ 'files.id': fid });
         if (used) continue;
         if (f.metadata?.purpose === 'test' || String(f.metadata?.uploadedAt || f.uploadDate?.toISOString?.() || '') < cutoff) {
           await bucket(db).delete(f._id).catch(() => {}); removed++;
@@ -2001,7 +2037,8 @@ export async function DELETE(request, { params }) {
       if (!ctx.isSuper && f.metadata?.uploadedBy !== ctx.me.id) return forbidden();
       const used = await db.collection('assignments').countDocuments({ 'attachments.id': p[1] })
         || await db.collection('submissions').countDocuments({ 'files.id': p[1] })
-        || await db.collection('posts').countDocuments({ 'attachments.id': p[1] });
+        || await db.collection('posts').countDocuments({ 'attachments.id': p[1] })
+        || await db.collection('drafts').countDocuments({ 'files.id': p[1] });
       if (used) return err('This file is still attached to an assignment, submission or post');
       await bucket(db).delete(f._id);
       return ok({ success: true });
