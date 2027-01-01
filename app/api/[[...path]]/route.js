@@ -6,6 +6,7 @@ import { signToken, hashPassword, verifyPassword, getUserFromRequest } from '@/l
 import { renderCertificate } from '@/lib/certificate/render';
 import GUIDE from '@/lib/guide/guide.json';
 import { formFor, checkAnswers, cleanAnswers } from '@/lib/guide/forms';
+import { geminiCheck, geminiPing, aiEnabled, feedbackText } from '@/lib/ai/grade';
 import { notify, getVapid, studentsOfBatches, studentsOfCourse, allUsers, staffOfBatch, groupAudience, feeReminders, assignmentReminders } from '@/lib/notifications';
 import { resolvePermissions, ALL_PERMISSIONS, CONFIGURABLE_ROLES, DEFAULT_ROLE_PERMISSIONS, PERMISSION_GROUPS } from '@/lib/permissions';
 
@@ -249,6 +250,67 @@ async function cleanFormPayload(db, ctx, code, raw) {
   for (const k of Object.keys(images)) { answers[k] = await cleanAttachments(db, ctx, images[k]); files.push(...answers[k]); }
   return { answers, files: files.filter((f, i) => files.findIndex(x => x.id === f.id) === i) };
 }
+// ---- AI check (Gemini free tier): suggested marks + 2 Stars and 1 Wish, faculty approve, or sent by itself after 24 hours ----
+async function submissionImages(db, sub) {
+  const out = [];
+  for (const f of (sub.files || [])) {
+    if (out.length >= 4) break;
+    if (!/^image\/(png|jpe?g|webp|heic|heif)$/i.test(f.type || '') || (f.size || 0) > 3.5 * 1024 * 1024 || !ObjectId.isValid(f.id)) continue;
+    try {
+      const chunks = [];
+      await new Promise((res, rej) => bucket(db).openDownloadStream(new ObjectId(f.id)).on('data', c => chunks.push(c)).on('error', rej).on('end', res));
+      out.push({ type: f.type.toLowerCase().replace('jpg', 'jpeg'), data: Buffer.concat(chunks).toString('base64') });
+    } catch {}
+  }
+  return out;
+}
+function aiSuggested(asg, sub, r) {
+  const max = Number(asg.maxScore) || 100;
+  const raw = Math.round((r.total20 / 20) * max * 10) / 10;
+  const cap = guideCap(asg, sub);
+  const limit = Math.round(max * cap.pct / 10) / 10;
+  return { raw, grade: Math.min(raw, limit), capPercent: cap.pct, capReason: cap.pct < 100 ? cap.why : '' };
+}
+async function releaseAi(db, sub, asg, by) {
+  const r = sub.ai?.result; if (!r) return false;
+  const sug = aiSuggested(asg, sub, r); const now = new Date().toISOString();
+  const res = await db.collection('submissions').updateOne({ id: sub.id, grade: null }, { $set: { grade: sug.grade, rawGrade: sug.raw, capPercent: sug.capPercent, capReason: sug.capReason, feedback: feedbackText(r), gradedAt: now, gradedBy: by, 'ai.released': true, 'ai.releasedAt': now } });
+  if (!res.matchedCount) return false;
+  await safeNotify(async () => notify(db, [sub.studentId], { type: 'grade', title: `Graded ${sug.grade}/${asg.maxScore}: ${short(asg.title, 60)}`, body: short(feedbackText(r), 140), page: 'assignments', refId: asg.id, key: `grade:${sub.id}:${sug.grade}:ai` }));
+  return true;
+}
+async function runAiQueue(db, force = false) {
+  if (!aiEnabled() || global.__aiRunning) return;
+  if (!force && global.__aiAt && Date.now() - global.__aiAt < 60 * 1000) return;
+  global.__aiRunning = true; global.__aiAt = Date.now();
+  try {
+    const subs = db.collection('submissions');
+    // 1. Checked work that faculty did not touch for 24 hours goes to the student by itself (not when AI copy-paste is suspected)
+    const dayAgo = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const due = await subs.find({ 'ai.status': 'done', 'ai.released': { $ne: true }, 'ai.result.aiCopySuspected': { $ne: true }, grade: null, gradedAt: null, submittedAt: { $lt: dayAgo } }).limit(20).toArray();
+    for (const sub of due) { const asg = await db.collection('assignments').findOne({ id: sub.assignmentId }); if (asg && !asg.hidden) await releaseAi(db, sub, asg, 'AI check (sent automatically after 24 hours)'); }
+    // 2. Check waiting work, oldest first, a few at a time to stay inside the free limits
+    const nowIso = new Date().toISOString();
+    const queue = await subs.find({ 'ai.status': { $in: ['queued', 'waiting'] }, $or: [{ 'ai.nextTry': { $exists: false } }, { 'ai.nextTry': null }, { 'ai.nextTry': { $lte: nowIso } }] }).sort({ submittedAt: 1 }).limit(6).toArray();
+    for (const sub of queue) {
+      const asg = await db.collection('assignments').findOne({ id: sub.assignmentId });
+      if (!asg || asg.hidden) { await subs.updateOne({ id: sub.id }, { $set: { 'ai.status': 'skipped' } }); continue; }
+      await subs.updateOne({ id: sub.id }, { $set: { 'ai.status': 'checking' } });
+      try {
+        const images = await submissionImages(db, sub);
+        const { result, model } = await geminiCheck({ asg, sub, images });
+        await subs.updateOne({ id: sub.id }, { $set: { ai: { status: 'done', result, model, queuedAt: sub.ai?.queuedAt, checkedAt: new Date().toISOString(), images: images.length, suggested: aiSuggested(asg, sub, result) } } });
+      } catch (e) {
+        const attempts = (sub.ai?.attempts || 0) + 1;
+        if (e.kind === 'limit') { await subs.updateOne({ id: sub.id }, { $set: { 'ai.status': 'waiting', 'ai.nextTry': new Date(Date.now() + 30 * 60 * 1000).toISOString(), 'ai.error': 'Free daily limit reached. It will try again by itself.' } }); break; }
+        if (e.kind === 'off') { await subs.updateOne({ id: sub.id }, { $set: { 'ai.status': 'off' } }); break; }
+        await subs.updateOne({ id: sub.id }, { $set: attempts < 3 ? { 'ai.status': 'waiting', 'ai.attempts': attempts, 'ai.nextTry': new Date(Date.now() + 10 * 60 * 1000).toISOString(), 'ai.error': short(e.message, 200) } : { 'ai.status': 'failed', 'ai.attempts': attempts, 'ai.error': short(e.message, 200) } });
+      }
+      await new Promise(r => setTimeout(r, 4000));
+    }
+  } catch (e) { console.error('AI queue', e?.message); }
+  finally { global.__aiRunning = false; }
+}
 // Guide marks rules: late up to graceDays = max maxPercent, later = 0 unless faculty allows it; a redo after marks = max redoPercent.
 function guideCap(asg, sub) {
   if (!asg?.latePolicy || !sub) return { pct: 100, why: '' };
@@ -351,6 +413,7 @@ export async function GET(request, { params }) {
 
     // NOTIFICATIONS (bell)
     if (route === 'notifications') {
+      runAiQueue(db).catch(() => {});
       if (ctx.me.role === 'student') { await safeNotify(() => feeReminders(db, ctx.me)); await safeNotify(() => assignmentReminders(db, ctx.me)); }
       const limit = Math.min(100, Number(new URL(request.url).searchParams.get('limit')) || 40);
       const items = await db.collection('notifications').find({ userId: ctx.me.id }, { projection: { _id: 0, key: 0 } }).sort({ createdAt: -1 }).limit(limit).toArray();
@@ -888,6 +951,16 @@ export async function GET(request, { params }) {
       return ok({ submissions: subs });
     }
 
+    // Super Admin: is the AI check working?
+    if (route === 'ai/status') {
+      if (!ctx.isSuper) return forbidden();
+      const subs = db.collection('submissions');
+      const counts = {}; for (const st of ['queued', 'checking', 'waiting', 'done', 'failed']) counts[st] = await subs.countDocuments({ 'ai.status': st });
+      const ping = await geminiPing();
+      runAiQueue(db, true).catch(() => {});
+      return ok({ enabled: aiEnabled(), ping, counts });
+    }
+
     // The Activity Guide for faculty and admins, with what is already assigned to each batch
     if (route === 'guide') {
       if (!can('assignments.manage')) return forbidden();
@@ -911,6 +984,7 @@ export async function GET(request, { params }) {
       const assignments = await db.collection('assignments').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const a of assignments) {
         const my = await db.collection('submissions').findOne({ assignmentId: a.id, studentId: me.id }, { projection: { _id: 0 } });
+        if (my && me.role === 'student') delete my.ai;
         a.mySubmission = my || null;
       }
       return ok({ assignments });
@@ -1620,13 +1694,33 @@ export async function POST(request, { params }) {
       const now = new Date().toISOString();
       if (existing) {
         const redo = existing.redo || (existing.grade !== null && existing.grade !== undefined);
-        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, lateHours, submittedAt: now, grade: null, feedback: '', resubmitted: true, redo, ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}), ...(redo && existing.grade !== null && existing.grade !== undefined ? { previousGrade: existing.grade } : {}) }, $inc: { attempts: 1 } });
+        await db.collection('submissions').updateOne({ id: existing.id }, { $set: { files, links, fileUrl, notes, late, lateHours, submittedAt: now, grade: null, feedback: '', gradedAt: null, gradedBy: '', resubmitted: true, redo, ai: aiEnabled() ? { status: 'queued', queuedAt: now } : { status: 'off' }, ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}), ...(redo && existing.grade !== null && existing.grade !== undefined ? { previousGrade: existing.grade } : {}) }, $inc: { attempts: 1 } });
       } else {
-        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, lateHours, attempts: 1, submittedAt: now, grade: null, feedback: '', ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}) });
+        await db.collection('submissions').insertOne({ id: uuidv4(), assignmentId: p[1], studentId: me.id, studentName: me.name, files, links, fileUrl, notes, late, lateHours, attempts: 1, submittedAt: now, grade: null, feedback: '', ai: aiEnabled() ? { status: 'queued', queuedAt: now } : { status: 'off' }, ...(formAnswers ? { answers: formAnswers, checks: formChecks } : {}) });
         await awardXP(db, me.id, 'assignment_submit');
       }
+      runAiQueue(db, true).catch(() => {});
       await safeNotify(async () => notify(db, [asg.createdBy, ...(await staffOfBatch(db, asg.batchId))], { type: 'submission', title: `${me.name} ${existing ? 'resubmitted' : 'submitted'}: ${short(asg.title, 60)}`, body: `${asg.batchName || ''}${late ? ' · late' : ''}${files.length ? ` · ${files.length} file(s)` : ''}`, page: 'assignments', refId: asg.id, actor: me }));
       return ok({ success: true });
+    }
+
+    // Faculty accept the AI check as it is: marks and feedback go to the student now
+    if (p[0] === 'assignments' && (p[1] === 'ai-approve' || p[1] === 'ai-recheck')) {
+      if (!can('assignments.manage')) return forbidden();
+      const { submissionId } = await request.json().catch(() => ({}));
+      const sub = await db.collection('submissions').findOne({ id: String(submissionId || '') });
+      const asg = sub ? await db.collection('assignments').findOne({ id: sub.assignmentId }) : null;
+      if (!sub || !asg || !ctx.inScope(asg.batchId)) return err('Submission not found', 404);
+      if (p[1] === 'ai-recheck') {
+        if (!aiEnabled()) return err('AI check is off: GEMINI_API_KEY is not set on the server');
+        await db.collection('submissions').updateOne({ id: sub.id }, { $set: { ai: { status: 'queued', queuedAt: new Date().toISOString() } } });
+        runAiQueue(db, true).catch(() => {});
+        return ok({ success: true });
+      }
+      if (sub.ai?.status !== 'done') return err('The AI check is not ready yet');
+      if (sub.grade !== null && sub.grade !== undefined) return err('This work already has marks');
+      const done = await releaseAi(db, sub, asg, `${ctx.me.name} (approved the AI check)`);
+      return done ? ok({ success: true }) : err('This work already has marks');
     }
 
     if (p[0] === 'assignments' && p[1] === 'grade') {
