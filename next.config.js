@@ -26,6 +26,10 @@ const nextConfig = {
     maxInactiveAge: 10000,
     pagesBufferLength: 2,
   },
+  // Each LMS section has its own address; the server answers all of them with the app, which then opens that section.
+  async rewrites() {
+    return [{ source: '/:page(dashboard|admissions|students|fees|payments|faculty|batches|courses|lms|assignments|users|roles|community|certificates|settings)', destination: '/' }];
+  },
   async headers() {
     return [
       {
