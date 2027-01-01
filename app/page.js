@@ -3829,6 +3829,38 @@ function AssignmentWorkspace({ a, user, onSubmitted, isOverdue }) {
   );
 }
 
+// ---------------- AI CHECK (Gemini): suggested marks and feedback for faculty ----------------
+const aiFeedbackText = (r) => [...(r.stars || []).map(x => `⭐ ${x}`), r.wish ? `🙏 Wish: ${r.wish}` : '', ...(r.mistakes?.length ? ['', 'What to fix:', ...r.mistakes.map(m => `• ${m}`)] : [])].filter((x, i, a) => x !== '' || (i > 0 && i < a.length - 1)).join('\n');
+function AiBox({ s, asg, onApprove, onUse, onRecheck }) {
+  const ai = s.ai; if (!ai) return null;
+  const graded = s.grade !== null && s.grade !== undefined;
+  if (ai.status === 'off') return null;
+  if (['queued', 'checking', 'waiting'].includes(ai.status)) return <div className="rounded-xl bg-[#F3F0FF] text-[#4B3BA8] px-3 py-2 text-xs font-bold flex items-center gap-2"><Sparkles className="w-3.5 h-3.5" />{ai.status === 'checking' ? 'AI is checking this work…' : ai.status === 'waiting' ? (ai.error || 'The AI check will try again soon') : 'AI check is waiting in line (usually a minute or two)'}</div>;
+  if (ai.status !== 'done') return <div className="rounded-xl bg-[#F7F6F3] text-[#5C5D64] px-3 py-2 text-xs font-bold flex items-center gap-2 flex-wrap"><AlertCircle className="w-3.5 h-3.5" />AI check could not run{ai.error ? `: ${ai.error}` : ''}. Please check this one yourself.<button onClick={onRecheck} className="underline">Try again</button></div>;
+  const r = ai.result || {}; const sug = ai.suggested || {};
+  const sendAt = new Date(new Date(s.submittedAt).getTime() + 24 * 3600 * 1000);
+  return (
+    <div className="rounded-2xl border border-[#E4DEFF] bg-[#FAF8FF] p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="font-extrabold text-sm flex items-center gap-2"><Sparkles className="w-4 h-4 text-[#6D4AFF]" />AI check suggests {sug.grade}/{asg.maxScore}{sug.capPercent < 100 ? ` (max ${sug.capPercent}%: ${sug.capReason})` : ''}</div>
+        <div className="text-[11px] font-bold text-[#6E6F76]">Correct {r.correct} · Smart thinking {r.smart} · Quality {r.quality} · Clear {r.clear} = {r.total20}/20</div>
+      </div>
+      {r.aiCopySuspected && <div className="text-xs font-bold text-[#B42318] bg-[#FDE8E8] rounded-lg px-3 py-2">This looks like unedited AI text. Guide rule: pure AI copy-paste = max 50%. It will not be sent automatically, please decide.</div>}
+      <div className="text-sm space-y-1">{(r.stars || []).map((x, i) => <div key={i}>⭐ {x}</div>)}{r.wish && <div>🙏 <b>Wish:</b> {r.wish}</div>}</div>
+      {r.mistakes?.length > 0 && <div className="text-sm"><div className="text-[11px] font-extrabold text-[#84858C] tracking-[0.16em] mb-1">MISTAKES</div><ul className="list-disc pl-5 space-y-0.5">{r.mistakes.map((m, i) => <li key={i}>{m}</li>)}</ul></div>}
+      {r.summary && <div className="text-xs text-[#6E6F76]">For you: {r.summary}</div>}
+      {!graded ? (
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button size="sm" onClick={onApprove} className="bg-[#6D4AFF] hover:bg-[#5936E8] text-white">Approve and send</Button>
+          <Button size="sm" variant="outline" onClick={onUse}>Edit before sending</Button>
+          <button onClick={onRecheck} className="text-xs font-bold text-[#6E6F76] hover:text-[#17181C]">Check again</button>
+          {!r.aiCopySuspected && <span className="text-[11px] font-bold text-[#6E6F76] ml-auto">If you do nothing, it goes to the student {sendAt > Date.now() ? 'on ' + sendAt.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'in a few minutes'}</span>}
+        </div>
+      ) : <div className="text-[11px] font-bold text-[#1F7A50]">{ai.released ? `Sent to the student${s.gradedBy ? ` · ${s.gradedBy}` : ''}` : 'Faculty gave the marks'}</div>}
+    </div>
+  );
+}
+
 // ---------------- STUDENT ACTIVITY GUIDE (Course plan + brief) ----------------
 const GUIDE_RULES = 'Late up to 2 days: max 80% of points · Redo within 5 days: max 90% · Pure AI copy-paste: max 50% · Copying a friend: 0 for both';
 const GUIDE_MARKS = 'Marks 1–5 on 4 things: Correct? · Smart thinking? · Good quality? · Clear to read? Total out of 20, changed to the assignment\'s points.';
@@ -4288,7 +4320,7 @@ function Assignments({ currentUser }) {
                     <LinkList links={openA.mySubmission.links?.length ? openA.mySubmission.links : (openA.mySubmission.fileUrl ? [{ url: openA.mySubmission.fileUrl, label: '' }] : [])} />
                     {openA.mySubmission.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-white p-3">{openA.mySubmission.notes}</div>}
                     {openA.mySubmission.capReason && openA.mySubmission.grade !== null && openA.mySubmission.grade !== undefined && <div className="text-xs font-bold text-[#7A5A00]">Max {openA.mySubmission.capPercent}% of points because: {openA.mySubmission.capReason}</div>}
-                    {openA.mySubmission.feedback && <div className="text-sm rounded-xl bg-white p-3 border-l-4 border-[#EE5A28]"><b>Faculty feedback:</b> {openA.mySubmission.feedback}</div>}
+                    {openA.mySubmission.feedback && <div className="text-sm rounded-xl bg-white p-3 border-l-4 border-[#EE5A28] whitespace-pre-wrap"><b>Faculty feedback:</b> {openA.mySubmission.feedback}</div>}
                     {!(isOverdue(openA) && openA.allowLate === false) && <Button size="sm" variant="outline" onClick={startSubmit}><RotateCcw className="w-3.5 h-3.5 mr-1" /> Edit / resubmit</Button>}
                   </div>
                 ) : (isOverdue(openA) && openA.allowLate === false) ? (
@@ -4322,6 +4354,10 @@ function Assignments({ currentUser }) {
                         <LinkList links={s.links?.length ? s.links : (s.fileUrl ? [{ url: s.fileUrl, label: '' }] : [])} />
                         </>)}
                         {s.notes && <div className="text-sm whitespace-pre-wrap rounded-xl bg-[#F7F6F3] p-3">{s.notes}</div>}
+                        <AiBox s={s} asg={openA}
+                          onApprove={async () => { try { await api('/assignments/ai-approve', { method: 'POST', body: JSON.stringify({ submissionId: s.id }) }); notify('Sent to the student', s.studentName); openDetail(openA); load(); } catch (e) { toast.error(e.message); } }}
+                          onUse={() => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], grade: String(s.ai?.suggested?.grade ?? ''), feedback: aiFeedbackText(s.ai?.result || {}) } }))}
+                          onRecheck={async () => { try { await api('/assignments/ai-recheck', { method: 'POST', body: JSON.stringify({ submissionId: s.id }) }); notify('AI check started again', s.studentName); setTimeout(() => openDetail(openA), 1500); } catch (e) { toast.error(e.message); } }} />
                         {openA.latePolicy && (() => { const cap = guideCapOf(openA, s, g.lateExcused); const veryLate = s.late && (Number(s.lateHours) || 0) > openA.latePolicy.graceDays * 24; return (
                           <div className="flex items-center gap-2 flex-wrap text-xs">
                             {cap.pct < 100 ? <span className="rounded-full bg-[#FFF3C4] text-[#7A5A00] font-extrabold px-2.5 py-1">Max {cap.max}/{openA.maxScore} ({cap.pct}%): {cap.why}</span> : <span className="rounded-full bg-[#E6F4EC] text-[#1F7A50] font-extrabold px-2.5 py-1">Full marks possible</span>}
@@ -4330,7 +4366,7 @@ function Assignments({ currentUser }) {
                           </div>); })()}
                         <div className="flex items-center gap-2 flex-wrap">
                           <Input type="number" min="0" max={openA.maxScore} placeholder={`Grade / ${openA.latePolicy ? guideCapOf(openA, s, g.lateExcused).max : openA.maxScore}`} value={g.grade !== undefined ? g.grade : (s.grade ?? '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], grade: e.target.value } }))} className="w-28 h-9" />
-                          <Input placeholder="Feedback for the student" value={g.feedback !== undefined ? g.feedback : (s.feedback || '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], feedback: e.target.value } }))} className="h-9 flex-1 min-w-[180px]" />
+                          <Textarea rows={2} placeholder="Feedback for the student" value={g.feedback !== undefined ? g.feedback : (s.feedback || '')} onChange={e => setGrades(x => ({ ...x, [s.id]: { ...x[s.id], feedback: e.target.value } }))} className="flex-1 min-w-[180px] min-h-[36px] text-sm" />
                           <Button size="sm" onClick={() => saveGrade(s)} className="bg-[#17181C] text-white h-9">Save</Button>
                         </div>
                       </div>
