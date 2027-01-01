@@ -3909,6 +3909,11 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
   const [showRules, setShowRules] = useState(false);
   const [dlg, setDlg] = useState(null); // { rows: [{code,title,kind,points,on,dueDate,dueTime}] }
   const [saving, setSaving] = useState(false);
+  const [takeBack, setTakeBack] = useState(null); // assignment id waiting for a yes
+  const doTakeBack = async (d) => {
+    try { const r = await api('/guide/unassign', { method: 'POST', body: JSON.stringify({ assignmentId: d.id }) }); notify(`${d.guideCode} taken back`, r.submissionsKept ? `${r.submissionsKept} submission(s) kept — they return if you assign it again` : 'Students no longer see it. You can assign it again any time.'); setTakeBack(null); await load(); onAssigned && onAssigned(); }
+    catch (e) { toast.error(e.message); }
+  };
   const load = async () => { try { const r = await api('/guide'); setGuide(r.guide); setAssigned(r.assigned || []); if (r.today) setToday(r.today); } catch (e) { toast.error(e.message); } };
   useEffect(() => { load(); }, []);
   useEffect(() => { if (!batchId && batches.length) setBatchId(batches[0].id); }, [batches]);
@@ -3994,10 +3999,11 @@ function CoursePlan({ batches, defaultBatch, onAssigned, onOpen }) {
                           <span className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${it.kind === 'challenge' ? 'bg-[#17181C] text-amber-400' : 'bg-[#FFF3C4] text-[#7A5A00]'}`}>{it.kind === 'challenge' ? <Flag className="w-4 h-4" /> : <ClipboardList className="w-4 h-4" />}</span>
                           <div className="min-w-0 flex-1">
                             <div className="font-bold text-[15px] leading-snug">{it.kind === 'challenge' ? 'Weekly Challenge: ' : `${it.code}: `}{it.title}</div>
-                            <div className="text-[11px] font-bold text-[#6E6F76] mt-0.5">{it.kind === 'bonus' ? '+' : ''}{it.points} pts · Week {it.dueWeek}, Day {it.dueDay} · {it.submit}</div>
+                            <div className="text-[11px] font-bold text-[#6E6F76] mt-0.5">{it.kind === 'bonus' ? '+' : ''}{it.points} pts · Week {it.dueWeek}, Day {it.dueDay} · {formFor(it.code) ? 'Done in the LMS form' : it.submit}</div>
                           </div>
                           <button onClick={() => setShowBrief(br ? null : it.code)} className="text-xs font-extrabold text-[#5C5D64] hover:text-[#17181C] px-2">{br ? 'Hide brief' : 'View brief'}</button>
-                          {d ? <button onClick={() => onOpen(d.id, batchId)} className="text-[11px] font-extrabold rounded-full px-3 py-1.5 bg-[#E6F4EC] text-[#1F7A50] flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />Assigned · due {niceDate(d.dueDate)} · {d.submissionsCount || 0} submitted</button>
+                          {d ? (takeBack === d.id ? <span className="flex items-center gap-2 flex-wrap"><span className="text-xs font-bold text-[#7A5A00]">Take it back from students?{d.submissionsCount ? ` ${d.submissionsCount} submission(s) are kept.` : ''}</span><Button size="sm" variant="outline" onClick={() => setTakeBack(null)}>Cancel</Button><Button size="sm" onClick={() => doTakeBack(d)} className="bg-[#B42318] hover:bg-[#8F1B12] text-white">Yes, take back</Button></span>
+                             : <span className="flex items-center gap-1.5 flex-wrap"><button onClick={() => onOpen(d.id, batchId)} className="text-[11px] font-extrabold rounded-full px-3 py-1.5 bg-[#E6F4EC] text-[#1F7A50] flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" />Assigned · due {niceDate(d.dueDate)} · {d.submissionsCount || 0} submitted</button><button onClick={() => setTakeBack(d.id)} className="text-[11px] font-extrabold rounded-full px-3 py-1.5 bg-[#F2F1EE] text-[#5C5D64] hover:text-[#B42318] flex items-center gap-1"><RotateCcw className="w-3.5 h-3.5" />Take back</button></span>)
                              : <Button size="sm" onClick={() => openAssign([it])} className="rounded-full bg-[#17181C] hover:bg-black text-white">Assign</Button>}
                         </div>
                         {br && <div className="border-t border-[#F2F1EE] p-4"><GuideBrief a={{ batchName: batch?.name, brief: it.kind === 'challenge' ? { kind: 'challenge', module: m.code, moduleTitle: m.title, week: m.week, what: it.a.what, example: it.a.example, reward: it.a.reward, gu: '' } : { kind: it.kind, module: m.code, moduleTitle: m.title, week: m.week, key: it.a.key, make: it.a.make, steps: it.a.steps, example: it.a.example, checklist: it.a.checklist, submit: it.a.submit, due: it.a.due, gu: it.a.gu } }} user={null} /></div>}
@@ -4064,6 +4070,7 @@ function Assignments({ currentUser }) {
   const [grades, setGrades] = useState({});
   const [mode, setMode] = useState('list'); // list | plan (Student Activity Guide)
   const [viewSub, setViewSub] = useState(null);
+  const [confirmBack, setConfirmBack] = useState(false);
   const [ticks, setTicks] = useState({});
   const isAdmin = can(currentUser, 'assignments.manage');
   const isStudent = currentUser?.role === 'student';
@@ -4113,6 +4120,7 @@ function Assignments({ currentUser }) {
   };
   const del = async (id) => { if (!confirm('Delete this assignment and all its submissions?')) return; try { await api(`/assignments/${id}`, { method: 'DELETE' }); notify('Deleted'); setOpenA(null); load(); } catch (e) { toast.error(e.message); } };
   const openDetail = async (a) => {
+    setConfirmBack(false);
     setOpenA(a); setSubmissions([]); setGrades({});
     if (isAdmin) { try { const r = await api(`/assignments/${a.id}/submissions`); setSubmissions(r.submissions || []); } catch (e) { toast.error(e.message); } }
   };
@@ -4234,7 +4242,7 @@ function Assignments({ currentUser }) {
               <span className="pointer-events-none absolute w-64 h-64 rounded-full bg-[#EE5A28] opacity-25 blur-[50px] -right-16 -top-20" />
               <div className="relative flex items-start justify-between gap-3">
                 <div className="min-w-0"><div className="text-[11px] font-extrabold tracking-[0.18em] text-[#A9AAB1]">{(openA.batchName || 'ASSIGNMENT').toUpperCase()}</div><DialogTitle className="text-2xl font-extrabold tracking-tight mt-1 text-white">{openA.title}</DialogTitle></div>
-                {isAdmin && <div className="flex gap-1.5 flex-shrink-0 mr-6"><Button size="sm" variant="secondary" onClick={() => openEditA(openA)}><Pencil className="w-3.5 h-3.5 mr-1" />Edit</Button><Button size="sm" variant="secondary" className="text-red-600" onClick={() => del(openA.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}
+                {isAdmin && <div className="flex gap-1.5 flex-shrink-0 mr-6">{openA.guideCode && <Button size="sm" variant="secondary" onClick={() => setConfirmBack(true)}><RotateCcw className="w-3.5 h-3.5 mr-1" />Take back</Button>}<Button size="sm" variant="secondary" onClick={() => openEditA(openA)}><Pencil className="w-3.5 h-3.5 mr-1" />Edit</Button><Button size="sm" variant="secondary" className="text-red-600" onClick={() => del(openA.id)}><Trash2 className="w-3.5 h-3.5" /></Button></div>}
               </div>
               <div className="relative mt-4 flex flex-wrap gap-2 text-xs font-bold">
                 <span className="rounded-full bg-white/10 px-3 py-1.5 flex items-center gap-1.5"><CalendarClock className="w-3.5 h-3.5" />{dueLabel(openA)}</span>
@@ -4244,6 +4252,13 @@ function Assignments({ currentUser }) {
                 {openA.brief?.kind === 'bonus' && <span className="rounded-full bg-[#EE5A28] px-3 py-1.5">Bonus</span>}
                 {openA.brief?.kind === 'challenge' && <span className="rounded-full bg-amber-400 text-[#17181C] px-3 py-1.5">Weekly challenge</span>}
               </div>
+              {isAdmin && confirmBack && (
+                <div className="relative mt-4 rounded-2xl bg-white/10 p-3 flex items-center gap-2 flex-wrap text-sm">
+                  <span className="font-bold">Take this back from students? They stop seeing it; {submissions.length ? `${submissions.length} submission(s) are kept and` : 'it'} come{submissions.length ? '' : 's'} back if you assign it again from the Course plan.</span>
+                  <Button size="sm" variant="secondary" onClick={() => setConfirmBack(false)}>Cancel</Button>
+                  <Button size="sm" onClick={async () => { try { await api('/guide/unassign', { method: 'POST', body: JSON.stringify({ assignmentId: openA.id }) }); notify(`${openA.guideCode} taken back`, 'Assign it again any time from the Course plan'); setConfirmBack(false); setOpenA(null); load(); } catch (e) { toast.error(e.message); } }} className="bg-[#D64545] hover:bg-[#B42318] text-white">Yes, take back</Button>
+                </div>
+              )}
             </div>
             <div className="p-6 space-y-5">
               {openA.brief ? <GuideBrief a={openA} user={currentUser} /> : (<>
