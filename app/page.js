@@ -4903,9 +4903,31 @@ function NotificationCenter({ user, goTo }) {
 }
 
 // ---------------- APP ----------------
+// Every section has its own address (lms.zerotoskill.in/certificates …), so refresh, Back and shared links open the same section.
+const PAGE_TITLES = { dashboard: 'Dashboard', admissions: 'Admission CRM', students: 'Students', fees: 'Fees & Finance', payments: 'Payment History', faculty: 'Faculty', batches: 'Batches', courses: 'Courses', lms: 'LMS', assignments: 'Assignments', users: 'User Management', roles: 'Roles & Permissions', community: 'Community', certificates: 'Certificates', settings: 'Settings' };
+const pagePath = (k) => (k === 'dashboard' ? '/' : `/${k}`);
+const pageFromPath = () => {
+  if (typeof window === 'undefined') return 'dashboard';
+  const s = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
+  return PAGE_TITLES[s] ? s : 'dashboard';
+};
+
 function App() {
   const [user, setUser] = useState(null);
-  const [active, setActive] = useState('dashboard');
+  const [active, setActiveState] = useState('dashboard');
+  const setActive = useCallback((k, replace = false) => {
+    setActiveState(k);
+    if (typeof window === 'undefined') return;
+    const url = pagePath(k);
+    if (window.location.pathname !== url || window.location.search) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
+  }, []);
+  useEffect(() => {
+    setActiveState(pageFromPath());
+    const onPop = () => setActiveState(pageFromPath());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  useEffect(() => { document.title = `${PAGE_TITLES[active] || 'Dashboard'} · Zero to Skill CRM`; }, [active, user?.id]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [booting, setBooting] = useState(true);
@@ -4919,15 +4941,15 @@ function App() {
   }, []);
   useEffect(() => { if (typeof window !== 'undefined') localStorage.setItem('sidebar-collapsed', collapsed ? '1' : '0'); }, [collapsed]);
   // Opened from a notification: /?page=assignments
-  useEffect(() => { if (!user) return; const pg = new URLSearchParams(window.location.search).get('page'); if (pg) { if (canOpen(user, pg)) setActive(pg); window.history.replaceState(null, '', '/'); } }, [user?.id]);
+  useEffect(() => { if (!user) return; const pg = new URLSearchParams(window.location.search).get('page'); if (pg) { if (PAGE_TITLES[pg] && canOpen(user, pg)) setActive(pg, true); else window.history.replaceState(null, '', pagePath(pageFromPath())); } }, [user?.id]);
 
   useEffect(() => {
     if (user && !canOpen(user, active)) {
       const first = ['dashboard', 'admissions', 'students', 'fees', 'batches', 'lms', 'assignments', 'certificates', 'community', 'settings'].find(k => canOpen(user, k));
-      if (first) setActive(first);
+      if (first) setActive(first, true);
     }
   }, [user]);
-  const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard'); };
+  const logout = () => { localStorage.clear(); setUser(null); setActive('dashboard', true); };
   if (booting) return <div className="min-h-screen flex items-center justify-center bg-[#F2F1EE]"><div className="flex items-center gap-3 text-sm font-bold text-[#5C5D64]"><span className="w-2.5 h-2.5 rounded-full bg-[#EE5A28] animate-pulse" />Loading Zero to Skill…</div></div>;
   if (!user) return <LoginScreen onLogin={setUser} />;
 
