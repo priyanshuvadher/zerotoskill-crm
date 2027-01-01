@@ -689,7 +689,7 @@ export async function GET(request, { params }) {
         const myFees = can('finance.own_fees') ? await db.collection('fees').find({ studentId: me.id }).toArray() : [];
         const insts = myFees.flatMap(f => (f.installments || []).filter(i => !i.paid));
         insts.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
-        const myAssignments = me.batchId ? await db.collection('assignments').find({ batchId: me.batchId }).toArray() : [];
+        const myAssignments = me.batchId ? await db.collection('assignments').find({ batchId: me.batchId, hidden: { $ne: true } }).toArray() : [];
         const mySubs = await db.collection('submissions').countDocuments({ studentId: me.id });
         const lessonsDone = await db.collection('lessonProgress').countDocuments({ studentId: me.id });
         mySummary = {
@@ -719,7 +719,7 @@ export async function GET(request, { params }) {
         db.collection('users').find({ role: 'student' }, { projection: { course: 1, gender: 1, createdAt: 1, enrollmentDate: 1 } }).toArray(),
         db.collection('leads').find({}, { projection: { source: 1, status: 1, createdAt: 1 } }).toArray(),
         db.collection('fees').find({}).toArray(),
-        db.collection('assignments').find({}, { projection: { id: 1 } }).toArray(),
+        db.collection('assignments').find({ hidden: { $ne: true } }, { projection: { id: 1 } }).toArray(),
         db.collection('submissions').find({}, { projection: { grade: 1 } }).toArray(),
       ]);
       const byMode = {};
@@ -872,6 +872,7 @@ export async function GET(request, { params }) {
         if (batchId && batchId !== 'all' && !ctx.inScope(batchId)) return ok({ assignments: [] });
         if (!batchId || batchId === 'all') filter = { batchId: { $in: ctx.limitBatches } };
       }
+      filter.hidden = { $ne: true };
       const assignments = await db.collection('assignments').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const a of assignments) {
         a.submissionsCount = await db.collection('submissions').countDocuments({ assignmentId: a.id });
@@ -890,7 +891,7 @@ export async function GET(request, { params }) {
     // The Activity Guide for faculty and admins, with what is already assigned to each batch
     if (route === 'guide') {
       if (!can('assignments.manage')) return forbidden();
-      const filter = { guideCode: { $exists: true } };
+      const filter = { guideCode: { $exists: true }, hidden: { $ne: true } };
       if (ctx.limitBatches) filter.batchId = { $in: ctx.limitBatches };
       const assigned = await db.collection('assignments').find(filter, { projection: { _id: 0, id: 1, guideCode: 1, batchId: 1, batchName: 1, dueDate: 1, dueTime: 1 } }).toArray();
       for (const a of assigned) a.submissionsCount = await db.collection('submissions').countDocuments({ assignmentId: a.id });
@@ -906,7 +907,7 @@ export async function GET(request, { params }) {
     if (route === 'assignments/my') {
       const me = ctx.me;
       if (!can('assignments.view')) return forbidden();
-      const filter = me.role === 'student' ? { batchId: me.batchId || '__none__' } : (ctx.limitBatches ? { batchId: { $in: ctx.limitBatches } } : {});
+      const filter = { ...(me.role === 'student' ? { batchId: me.batchId || '__none__' } : (ctx.limitBatches ? { batchId: { $in: ctx.limitBatches } } : {})), hidden: { $ne: true } };
       const assignments = await db.collection('assignments').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
       for (const a of assignments) {
         const my = await db.collection('submissions').findOne({ assignmentId: a.id, studentId: me.id }, { projection: { _id: 0 } });
@@ -1526,6 +1527,18 @@ export async function POST(request, { params }) {
       return ok({ assignment: safe });
     }
 
+    // Take an assignment back from the students (assigned by mistake). It can be assigned again later; submissions are kept.
+    if (route === 'guide/unassign') {
+      if (!can('assignments.manage')) return forbidden();
+      const body = await request.json().catch(() => ({}));
+      const asg = await db.collection('assignments').findOne({ id: String(body.assignmentId || '') });
+      if (!asg || !ctx.inScope(asg.batchId)) return err('Assignment not found', 404);
+      if (!asg.guideCode) return err('Only Activity Guide assignments can be taken back. Use Delete for this one.');
+      await db.collection('assignments').updateOne({ id: asg.id }, { $set: { hidden: true, hiddenAt: new Date().toISOString(), hiddenBy: ctx.me.name } });
+      const kept = await db.collection('submissions').countDocuments({ assignmentId: asg.id });
+      return ok({ success: true, submissionsKept: kept });
+    }
+
     // One button: put guide assignments / weekly challenges into a batch with the full brief
     if (route === 'guide/assign') {
       if (!can('assignments.manage')) return forbidden();
@@ -1545,7 +1558,13 @@ export async function POST(request, { params }) {
         const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.dueDate || '')) ? it.dueDate : '';
         const dueTime = /^\d{2}:\d{2}$/.test(String(it.dueTime || '')) ? it.dueTime : '21:00';
         if (!dueDate) { skipped.push({ code: g.code, reason: 'Due date missing' }); continue; }
-        if (await db.collection('assignments').findOne({ guideCode: g.code, batchId: batch.id })) { skipped.push({ code: g.code, reason: 'Already assigned to this batch' }); continue; }
+        const prev = await db.collection('assignments').findOne({ guideCode: g.code, batchId: batch.id });
+        if (prev && !prev.hidden) { skipped.push({ code: g.code, reason: 'Already assigned to this batch' }); continue; }
+        if (prev) {
+          // Assigned again after it was taken back: the same assignment returns, with any work students had already sent
+          await db.collection('assignments').updateOne({ id: prev.id }, { $set: { hidden: false, dueDate, dueTime, reassignedAt: new Date().toISOString(), reassignedBy: me.name } });
+          const { _id, ...safe } = { ...prev, hidden: false, dueDate, dueTime }; created.push(safe); continue;
+        }
         const a = newGuideAssignment(g, batch, dueDate, dueTime, me);
         await db.collection('assignments').insertOne(a);
         const { _id, ...safe } = a; created.push(safe);
@@ -1566,6 +1585,7 @@ export async function POST(request, { params }) {
       if (!asg) return err('Assignment not found', 404);
       if (me.role !== 'student' || asg.batchId !== me.batchId) return forbidden();
       if (!asg.guideCode || !formFor(asg.guideCode)) return err('This assignment has no form');
+      if (asg.hidden) return err('Your faculty has taken this assignment back', 410);
       const body = await request.json().catch(() => ({}));
       const c = await cleanFormPayload(db, ctx, asg.guideCode, body.answers);
       const now = new Date().toISOString();
@@ -1578,6 +1598,7 @@ export async function POST(request, { params }) {
       const asg = await db.collection('assignments').findOne({ id: p[1] });
       if (!asg) return err('Assignment not found', 404);
       if (me.role === 'student' && asg.batchId !== me.batchId) return forbidden();
+      if (asg.hidden) return err('Your faculty has taken this assignment back', 410);
       const sb = await request.json();
       let formAnswers = null, formChecks = null, formFiles = [];
       if (asg.guideCode && formFor(asg.guideCode) && sb.answers) {
